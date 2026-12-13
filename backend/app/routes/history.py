@@ -1,0 +1,152 @@
+from datetime import date
+from typing import Literal
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy.orm import Session
+
+from app.core.database import get_db
+from app.core.guard import get_current_user
+from app.core.pagination import WorkspacePage, paginate_rows, search_pattern
+from app.core.workflow import fail
+
+router = APIRouter(prefix="/api/v1/history", tags=["History"])
+
+Department = Literal["REQUISITION", "PURCHASING", "DELIVERY", "INVENTORY"]
+ROLE_SCOPE = {
+    "REQUESTOR": """(h.actor_id = :viewer OR h.pr_owner = :viewer OR h.issue_owner = :viewer)
+                    AND (h.pr_owner IS NULL OR h.pr_owner = :viewer)
+                    AND (h.issue_owner IS NULL OR h.issue_owner = :viewer)""",
+    "ODM": "(h.actor_id = :viewer OR h.entity_type = 'PR')",
+    "PROCUREMENT_SPEC": "(h.actor_id = :viewer OR h.entity_type IN ('RFQ', 'PO') OR (h.entity_type = 'PR' AND h.pr_status = 'APPROVED'))",
+    "STRATEGIC_LEAD": "(h.actor_id = :viewer OR h.entity_type IN ('RFQ', 'PO') OR (h.entity_type = 'PR' AND h.pr_status = 'APPROVED'))",
+    "GR_CREATOR": "(h.actor_id = :viewer OR h.entity_type IN ('PO', 'GR'))",
+    "DCT": "(h.actor_id = :viewer OR h.entity_type IN ('PO', 'GR', 'INVOICE'))",
+    "FINANCE": "(h.actor_id = :viewer OR h.entity_type IN ('PO', 'GR', 'INVOICE'))",
+    "STOCKROOM": "(h.actor_id = :viewer OR h.entity_type IN ('GR', 'ISSUE', 'DISPUTE', 'REPLENISHMENT'))",
+}
+
+HISTORY_SOURCE = """
+    FROM (
+        SELECT a.event_id, a.actor_id, a.actor_role, a.from_status, a.to_status, a.reason_code, a.evidence_url,
+               issue_center.code AS cost_center_code, issue_center.department_name AS cost_center_name,
+               a.created_at AT TIME ZONE current_setting('TimeZone') AS created_at,
+               actor.full_name AS actor_name, actor.email AS actor_email,
+               COALESCE(site.tenant_id, deleted.tenant_id, actor.tenant_id) AS tenant_id,
+               CASE a.entity_type WHEN 'MIS' THEN 'ISSUE' WHEN 'ISSUE_DISPUTE' THEN 'DISPUTE'
+                    ELSE a.entity_type END AS entity_type,
+               CASE WHEN a.entity_type = 'PR' THEN 'REQUISITION'
+                    WHEN a.entity_type IN ('RFQ', 'QUOTATION', 'PO') THEN 'PURCHASING'
+                    WHEN a.entity_type IN ('GR', 'INVOICE') THEN 'DELIVERY'
+                    WHEN a.entity_type IN ('MIS', 'ISSUE', 'ISSUE_DISPUTE', 'DISPUTE', 'REPLENISHMENT') THEN 'INVENTORY'
+                    WHEN a.entity_type = 'COMPLIANCE_UPLOAD' AND a.actor_role = 'REQUESTOR' THEN 'REQUISITION'
+                    WHEN a.entity_type = 'COMPLIANCE_UPLOAD' AND a.actor_role = 'GR_CREATOR' THEN 'DELIVERY'
+               END AS department_code,
+               COALESCE(CASE a.entity_type
+                   WHEN 'PR' THEN COALESCE(pr.pr_number, deleted.pr_number)
+                   WHEN 'RFQ' THEN rfq.rfq_number
+                   WHEN 'QUOTATION' THEN rfq.rfq_number
+                   WHEN 'PO' THEN po.po_number
+                   WHEN 'GR' THEN gr.gr_number
+                   WHEN 'INVOICE' THEN inv.supplier_invoice_no
+                   WHEN 'MIS' THEN issue.mis_number
+                   WHEN 'ISSUE' THEN issue.mis_number
+                   WHEN 'ISSUE_DISPUTE' THEN issue.mis_number
+                   WHEN 'DISPUTE' THEN issue.mis_number
+                   WHEN 'REPLENISHMENT' THEN repl_pr.pr_number
+               END, CAST(a.entity_id AS text)) AS document_number,
+               CASE WHEN a.entity_type = 'PR' THEN COALESCE(pr.requestor_id, deleted.requestor_id) END AS pr_owner,
+               issue.requestor_id AS issue_owner,
+               pr.status AS pr_status
+        FROM audit_events a
+        LEFT JOIN users actor ON actor.user_id = a.actor_id
+        LEFT JOIN quotations q ON a.entity_type = 'QUOTATION' AND q.quote_id = a.entity_id
+        LEFT JOIN rfqs rfq ON rfq.rfq_id = CASE WHEN a.entity_type = 'RFQ' THEN a.entity_id ELSE q.rfq_id END
+        LEFT JOIN supplier_invoices inv ON a.entity_type = 'INVOICE' AND inv.invoice_id = a.entity_id
+        LEFT JOIN goods_receipts gr ON a.entity_type = 'GR' AND gr.gr_id = a.entity_id
+        LEFT JOIN purchase_orders po ON po.po_id = CASE WHEN a.entity_type = 'PO' THEN a.entity_id
+                                                        ELSE COALESCE(gr.po_id, inv.po_id) END
+        LEFT JOIN purchase_requests pr ON pr.pr_id = CASE WHEN a.entity_type = 'PR' THEN a.entity_id
+                                                         ELSE COALESCE(rfq.pr_id, po.pr_id) END
+        LEFT JOIN LATERAL (
+            SELECT d.reason_code AS pr_number, d.actor_id AS requestor_id, owner.tenant_id
+            FROM audit_events d
+            LEFT JOIN users owner ON owner.user_id = d.actor_id
+            WHERE a.entity_type = 'PR' AND pr.pr_id IS NULL
+              AND d.entity_type = 'PR' AND d.entity_id = a.entity_id AND d.to_status = 'DELETED'
+            ORDER BY d.created_at DESC, d.event_id DESC LIMIT 1
+        ) deleted ON TRUE
+        LEFT JOIN issue_disputes dispute ON a.entity_type IN ('ISSUE_DISPUTE', 'DISPUTE') AND dispute.dispute_id = a.entity_id
+        LEFT JOIN stock_issues issue ON issue.issue_id = CASE WHEN a.entity_type IN ('MIS', 'ISSUE') THEN a.entity_id
+                                                             ELSE dispute.issue_id END
+        LEFT JOIN cost_centers issue_center ON issue_center.cost_center_id = issue.cost_center_id
+        LEFT JOIN replenishments repl ON a.entity_type = 'REPLENISHMENT' AND repl.replenishment_id = a.entity_id
+        LEFT JOIN pr_lines repl_line ON repl_line.linked_replenishment_id = repl.replenishment_id
+        LEFT JOIN purchase_requests repl_pr ON repl_pr.pr_id = repl_line.pr_id
+        LEFT JOIN sites site ON site.site_id = COALESCE(pr.site_id, issue.site_id, repl.site_id)
+    ) h
+"""
+
+
+@router.get("")
+def list_history(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(15, ge=5, le=100),
+    search: str | None = Query(None),
+    entity_type: str | None = Query(None),
+    user_id: str | None = Query(None),
+    role_filter: str | None = Query(None),
+    department_filter: Department | None = Query(None),
+    date_from: date | None = Query(None),
+    date_to: date | None = Query(None),
+    user: dict = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> WorkspacePage:
+    admin = user["role"] == "ADMIN"
+    predicates = ["TRUE"]
+    params = {}
+    if admin:
+        if user_id:
+            try:
+                params["actor"] = UUID(user_id)
+            except ValueError:
+                fail(422, "INVALID_USER_ID", "Choose a valid user.")
+            predicates.append("h.actor_id = :actor")
+        if role_filter:
+            params["role"] = role_filter.upper()
+            predicates.append("h.actor_role = :role")
+    else:
+        predicates.extend(("h.tenant_id = :tenant", ROLE_SCOPE.get(user["role"], "FALSE")))
+        params.update(tenant=user["tenant_id"], viewer=user["user_id"])
+
+    if search and search.strip():
+        params["search"] = search_pattern(search.strip())
+        predicates.append("""(h.document_number ILIKE :search ESCAPE '!' OR h.reason_code ILIKE :search ESCAPE '!'
+                              OR h.cost_center_code ILIKE :search ESCAPE '!')""")
+    if entity_type:
+        params["entity"] = entity_type.upper()
+        predicates.append("h.entity_type = :entity")
+    if department_filter:
+        params["department"] = department_filter
+        predicates.append("h.department_code = :department")
+    if date_from and date_to and date_from > date_to:
+        fail(422, "INVALID_DATE_RANGE", "From date must be on or before To date.")
+    if date_from:
+        params["date_from"] = date_from
+        predicates.append("CAST(h.created_at AT TIME ZONE 'Asia/Manila' AS date) >= :date_from")
+    if date_to:
+        params["date_to"] = date_to
+        predicates.append("CAST(h.created_at AT TIME ZONE 'Asia/Manila' AS date) <= :date_to")
+
+    email = "h.actor_email" if admin else "NULL"
+    return paginate_rows(db, page, page_size, source=HISTORY_SOURCE, where=" AND ".join(predicates),
+                         order="h.created_at DESC NULLS LAST, h.event_id DESC", params=params, columns=f"""
+        h.event_id, h.document_number, h.entity_type, h.from_status, h.to_status, h.cost_center_code, h.cost_center_name,
+        h.actor_name, {email} AS actor_email, h.actor_role, h.reason_code, h.evidence_url, h.created_at,
+        CASE h.department_code
+            WHEN 'REQUISITION' THEN 'Requisition'
+            WHEN 'PURCHASING' THEN 'Purchasing'
+            WHEN 'DELIVERY' THEN 'Delivery & Receiving'
+            WHEN 'INVENTORY' THEN 'Inventory'
+        END AS department
+    """)

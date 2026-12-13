@@ -1,0 +1,67 @@
+import { useRef, useState } from 'react';
+import { ApiError, type ApiClient } from '../api/client';
+import type { Role, User } from '../types/workflow';
+
+interface Gate {
+  roles: Role[];
+  status?: string;
+  statuses?: string[];
+  owner?: string;
+  otherActor?: string;
+  version?: number;
+  expectedVersion?: number;
+}
+
+const PR_SUBMIT = { roles: ['REQUESTOR'], statuses: ['DRAFT', 'RETURNED'] } satisfies Pick<Gate, 'roles' | 'statuses'>;
+
+export function useWorkflowGuard(user: User) {
+  return {
+    canAct: (permission: Gate | 'PR_SUBMIT', context?: { status: string; owner: string }) => {
+      if (permission === 'PR_SUBMIT' && !context) return false;
+      const gate: Gate = permission === 'PR_SUBMIT' ? { ...PR_SUBMIT, ...context } : permission;
+      return gate.roles.includes(user.role)
+        && (!gate.statuses || gate.statuses.includes(gate.status ?? ''))
+        && (!gate.owner || gate.owner === user.user_id)
+        && (!gate.otherActor || gate.otherActor !== user.user_id)
+        && (gate.expectedVersion === undefined || gate.version === gate.expectedVersion);
+    },
+  };
+}
+
+export function useAction(api: ApiClient) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<Error | null>(null);
+  const [success, setSuccess] = useState('');
+  const pending = useRef(false);
+  const attempt = useRef<{ signature: string; key: string } | null>(null);
+
+  async function submit<T>(path: string, body: unknown, message: string | ((value: T) => string),
+    onSuccess?: (value: T) => void, method: 'POST' | 'PUT' | 'DELETE' = 'POST') {
+    if (pending.current) return;
+    pending.current = true;
+    setBusy(true);
+    setError(null);
+    setSuccess('');
+    const signature = JSON.stringify([method, path, body]);
+    if (attempt.current?.signature !== signature) attempt.current = { signature, key: crypto.randomUUID() };
+    try {
+      const result = method === 'POST' ? await api.post<T>(path, body, attempt.current.key) : await api.request<T>(path, {
+        method, body: JSON.stringify(body), headers: { 'Idempotency-Key': attempt.current.key },
+      });
+      attempt.current = null;
+      setSuccess(typeof message === 'string' ? message : message(result));
+      onSuccess?.(result);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause : new Error(String(cause)));
+      if (cause instanceof ApiError
+        && (cause.code === 'PHYSICAL_VARIANCE_BLOCKED' || cause.code === 'DUPLICATE_SUBMISSION')) {
+        attempt.current = null;
+      }
+    } finally {
+      pending.current = false;
+      setBusy(false);
+    }
+  }
+
+  return { busy, error, success, submit, clearFeedback: () => { setError(null); setSuccess(''); } };
+}
