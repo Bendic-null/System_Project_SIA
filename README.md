@@ -36,13 +36,13 @@ The **SAI System** unifies four operational departments (**1. Requisition → 2.
    psql -U postgres -d sai_system -f database/seed.sql
    ```
 
-### Step 2: Import API Collection into Postman
-1. Open **Postman** → **Import** → select `api/sai-system-openapi.yaml`.
-2. Set collection variable `baseUrl` to `http://localhost:3000/api/v1`.
-3. Generate frontend API types (optional):
-   ```bash
-   npx openapi-typescript api/sai-system-openapi.yaml -o frontend/src/types/api.d.ts
-   ```
+### Step 2 — Start the authenticated application
+
+1. Install `backend/requirements.txt` in the project virtual environment. Keep `DATABASE_URL`, `JWT_SECRET`, optional `AUTH_PEPPER` and the QA-only `DEV_SEED_PASSWORD` in the ignored `backend/.env`. Generate independent random values for the secrets. Use at least 32 random bytes for the signing key. Changing the pepper requires resetting existing passwords.
+2. From `backend/`, run `python -m uvicorn app.main:app --port 3000` with the virtual environment active. Startup needs the table owner's migration permissions on `users` and `audit_events`. It restricts direct Supabase browser access to those tables and initializes only missing password hashes for `@sai.local` accounts. Use an isolated QA database for sample accounts.
+3. From `frontend/`, run `npm ci` and `npm run dev`. Open [Sign In](http://localhost:5173/login). QA accounts use `DEV_SEED_PASSWORD_<LOGIN>` in `backend/.env`, for example `DEV_SEED_PASSWORD_ADMIN` for `admin@sai.local`. Missing entries default to `DEV_SEED_PASSWORD`. These settings only initialize missing hashes. Reset existing passwords in **Existing Users & Roles**. The application never writes password changes back to the file.
+4. See [FastAPI documentation](http://localhost:3000/docs) for the current API. Send email and password to `POST /api/v1/auth/login`, then use the returned bearer token. Sign-out revokes that session. Account deactivation, role changes and password resets invalidate all sessions for that user.
+5. On an isolated seed with initial passwords, run `python scripts/verify_workflow_roles.py` from the repository root. The permission checks record sign-in and sign-out events.
 
 ---
 

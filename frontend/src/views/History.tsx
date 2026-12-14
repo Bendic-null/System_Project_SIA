@@ -1,3 +1,4 @@
+import { DocumentLink } from '../components/DocumentLink';
 import { ArrowRight } from 'lucide-react';
 import { Field, Panel, Status, Table, display, type ViewProps } from '../components/ui';
 import { WorkspaceQueue } from '../components/WorkspacePaginationBar';
@@ -51,10 +52,12 @@ export default function History({ api, user, revision }: Pick<ViewProps, 'api' |
     <WorkspaceQueue table={table} config={config} placeholder="Document reference or notes" filters={<>
       <Field label="Department"><select value={filters.department_filter} onChange={(event) => setFilter('department_filter', event.target.value)}>
         <option value="">All departments</option>
+        {admin && <option value="SYSTEM">System Administration</option>}
         {departments.map(([code, name]) => <option key={code} value={code}>{name}</option>)}
       </select></Field>
       <Field label="Entity"><select value={filters.entity_type} onChange={(event) => setFilter('entity_type', event.target.value)}>
         <option value="">All entities</option>
+        {admin && <><option value="AUTH">Authentication</option><option value="USER">User account</option></>}
         {entities.map(([code, name]) => <option key={code} value={code}>{name}</option>)}
       </select></Field>
       <Field label="From"><input type="date" value={filters.date_from} max={filters.date_to || undefined}
@@ -102,7 +105,7 @@ export default function History({ api, user, revision }: Pick<ViewProps, 'api' |
             </div></td>
             <td className="max-w-64 wrap-anywhere">
               {note && <p>{note}</p>}
-              {evidence.success && <a className="font-semibold underline" href={evidence.data} target="_blank" rel="noreferrer">View evidence</a>}
+              {evidence.success && <DocumentLink href={evidence.data}>View evidence</DocumentLink>}
               {!note && !evidence.success && '—'}
             </td>
           </tr>;

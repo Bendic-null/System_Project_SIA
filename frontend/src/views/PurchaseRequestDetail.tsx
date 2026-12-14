@@ -1,3 +1,4 @@
+import { DocumentLink } from '../components/DocumentLink';
 import { useId, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { ArrowRight, Pencil, Plus, Trash2 } from 'lucide-react';
 import { ApiError } from '../api/client';
@@ -135,7 +136,7 @@ function RequestLines({ items, editing, editLine, removeLine, api, catalog, site
             ? <div className="min-w-48"><ComplianceUpload key={`${item.itemType}:${item.materialId}`} api={api} label={`Compliance document for item ${index + 1}`}
               value={item.document} error={errors.document} disabled={saving} onChange={(document) => editLine(item.id, { document })}
               onUploading={onUploading} /></div>
-            : validDoc ? <a href={item.document} target="_blank" rel="noreferrer">View document</a> : '—'}</td>
+            : validDoc ? <DocumentLink href={item.document!}>View document</DocumentLink> : '—'}</td>
           {editing && <td><button type="button" className="btn secondary small destructive"
             disabled={saving || items.length === 1 || Boolean(line?.linked_replenishment_id)}
             title={line?.linked_replenishment_id ? 'This item is linked to replenishment.' : items.length === 1 ? 'Keep at least one item.' : undefined}

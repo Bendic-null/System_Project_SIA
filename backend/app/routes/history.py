@@ -12,7 +12,7 @@ from app.core.workflow import fail, rows
 
 router = APIRouter(prefix="/api/v1/history", tags=["History"])
 
-Department = Literal["REQUISITION", "PURCHASING", "DELIVERY", "INVENTORY"]
+Department = Literal["REQUISITION", "PURCHASING", "DELIVERY", "INVENTORY", "SYSTEM"]
 WAREHOUSE_SCOPE = """(h.entity_type IN ('GR', 'INVOICE', 'ISSUE', 'DISPUTE', 'REPLENISHMENT')
     OR (h.entity_type = 'PO' AND h.to_status IN ('DISPATCHED', 'PARTIALLY_RECEIVED', 'FULLY_RECEIVED'))
     OR (h.entity_type = 'COMPLIANCE_UPLOAD' AND h.actor_role = 'GR_CREATOR'))"""
@@ -47,8 +47,11 @@ HISTORY_SOURCE = """
                     WHEN a.entity_type IN ('MIS', 'ISSUE', 'ISSUE_DISPUTE', 'DISPUTE', 'REPLENISHMENT') THEN 'INVENTORY'
                     WHEN a.entity_type = 'COMPLIANCE_UPLOAD' AND a.actor_role = 'REQUESTOR' THEN 'REQUISITION'
                     WHEN a.entity_type = 'COMPLIANCE_UPLOAD' AND a.actor_role = 'GR_CREATOR' THEN 'DELIVERY'
+                    WHEN a.entity_type IN ('AUTH', 'USER') THEN 'SYSTEM'
                END AS department_code,
                COALESCE(CASE a.entity_type
+                   WHEN 'AUTH' THEN actor.email
+                   WHEN 'USER' THEN subject.email
                    WHEN 'PR' THEN COALESCE(pr.pr_number, deleted.pr_number)
                    WHEN 'RFQ' THEN rfq.rfq_number
                    WHEN 'QUOTATION' THEN rfq.rfq_number
@@ -66,6 +69,7 @@ HISTORY_SOURCE = """
                pr.odm_approver_id
         FROM audit_events a
         LEFT JOIN users actor ON actor.user_id = a.actor_id
+        LEFT JOIN users subject ON a.entity_type = 'USER' AND subject.user_id = a.entity_id
         LEFT JOIN quotations q ON a.entity_type = 'QUOTATION' AND q.quote_id = a.entity_id
         LEFT JOIN rfqs rfq ON rfq.rfq_id = CASE WHEN a.entity_type = 'RFQ' THEN a.entity_id ELSE q.rfq_id END
         LEFT JOIN supplier_invoices inv ON a.entity_type = 'INVOICE' AND inv.invoice_id = a.entity_id
@@ -99,18 +103,67 @@ DEPARTMENT_LABEL = """CASE h.department_code
     WHEN 'PURCHASING' THEN 'Purchasing'
     WHEN 'DELIVERY' THEN 'Delivery & Receiving'
     WHEN 'INVENTORY' THEN 'Inventory'
+    WHEN 'SYSTEM' THEN 'System Administration'
 END"""
 
 
-def recent_activity(db: Session, user: dict, site_id: UUID | None):
-    scope = "TRUE" if user["role"] == "ADMIN" else ROLE_SCOPE.get(user["role"], "FALSE")
-    return rows(db, f"""
-        SELECT h.event_id, h.created_at, h.actor_name, h.actor_role, h.document_number,
-               h.entity_type, h.from_status, h.to_status, {DEPARTMENT_LABEL} AS department
+ACTIVITY_LABELS = {
+    "AUTH": {"SIGNED_IN": "Signed in", "SIGNED_OUT": "Signed out"},
+    "USER": {"USER_CREATED": "Created user", "USER_UPDATED": "Updated user"},
+    "PR": {
+        "DRAFT": "Created PR draft", "PENDING_ODM": "Submitted to ODM",
+        "PENDING_PURCHASING": "Submitted for urgent approval", "APPROVED": "Approved PR",
+        "RETURNED": "Returned PR for revision", "REJECTED": "Rejected PR",
+        "CONVERTED_TO_ISSUE": "Converted PR to stock issue", "DELETED": "Deleted PR draft",
+    },
+    "RFQ": {"OPEN": "Created RFQ", "AWARDED": "Awarded RFQ"},
+    "QUOTATION": {"LOGGED": "Logged supplier quotation"},
+    "PO": {
+        "DRAFT": "Generated PO", "PENDING_APPROVAL": "Submitted PO for approval",
+        "DISPATCHED": "Approved and dispatched PO", "RETURNED": "Returned PO for revision",
+        "REJECTED": "Rejected PO", "PARTIALLY_RECEIVED": "Received partial delivery",
+        "FULLY_RECEIVED": "Completed PO delivery",
+    },
+    "GR": {"GR_POSTED": "Posted Digital GR", "PENDING_INSPECTION": "Queued GR for inspection",
+           "REJECTED_DELIVERY": "Rejected delivery"},
+    "INVOICE": {"MATCHED": "Matched supplier invoice", "VARIANCE_DISPUTED": "Flagged invoice variance",
+                "PAID": "Recorded invoice payment"},
+    "ISSUE": {"READY_TO_PICK": "Reserved stock for issue", "ISSUED_PENDING_ACK": "Confirmed stock pick",
+              "ACKNOWLEDGED": "Acknowledged stock issue", "DISPUTED": "Disputed stock issue"},
+    "DISPUTE": {"OPEN": "Opened stock issue dispute"},
+    "REPLENISHMENT": {"PENDING_LEAD": "Submitted replenishment draft", "PR_CREATED": "Created replenishment PR",
+                      "VARIANCE_BLOCKED": "Flagged stock variance"},
+    "COMPLIANCE_UPLOAD": {"UPLOADED": "Uploaded compliance document"},
+}
+
+
+def activity_label(entity, previous, status):
+    if previous == status:
+        if entity == "RFQ" and status in ("OPEN", "EVALUATION"):
+            return "Approved RFQ waiver"
+        if entity == "PR":
+            return "Edited PR"
+    if entity == "PR" and previous == "RETURNED" and status == "PENDING_ODM":
+        return "Resubmitted to ODM"
+    return ACTIVITY_LABELS.get(entity, {}).get(status) or (status or "Updated").replace("_", " ").capitalize()
+
+
+def recent_activities(db: Session, user: dict, site_id: UUID | None):
+    # Personal activity is narrower than History, including for administrators.
+    # Requestors also see decisions and fulfillment directly on their PRs and MIS.
+    events = rows(db, f"""
+        SELECT h.event_id, h.created_at, h.document_number, h.entity_type, h.from_status, h.to_status
         {HISTORY_SOURCE}
-        WHERE h.tenant_id = :tenant AND (:site IS NULL OR h.site_id = :site) AND ({scope})
-        ORDER BY h.created_at DESC NULLS LAST, h.event_id DESC LIMIT 8
-    """, tenant=user["tenant_id"], viewer=user["user_id"], site=site_id)
+        WHERE h.tenant_id = :tenant AND (:site IS NULL OR h.site_id = :site)
+          AND (h.actor_id = :viewer OR (:requestor AND (
+              (h.entity_type = 'PR' AND h.pr_owner = :viewer) OR
+              (h.entity_type = 'ISSUE' AND h.issue_owner = :viewer)
+          )))
+        ORDER BY h.created_at DESC NULLS LAST, h.event_id DESC LIMIT 4
+    """, tenant=user["tenant_id"], viewer=user["user_id"], site=site_id, requestor=user["role"] == "REQUESTOR")
+    for event in events:
+        event["action_label"] = activity_label(event["entity_type"], event.pop("from_status"), event["to_status"])
+    return events
 
 
 @router.get("")

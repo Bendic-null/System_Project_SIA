@@ -2,6 +2,15 @@ export type Role = 'REQUESTOR' | 'ODM' | 'PROCUREMENT_SPEC' | 'STRATEGIC_LEAD' |
 export type NumberValue = number | string;
 export type Decision = 'APPROVE' | 'RETURN' | 'REJECT';
 export interface User { user_id: string; full_name: string; email: string; role: Role }
+export interface AccountProfile extends User {
+  role_label: string;
+  department_scope: string;
+  assigned_site_code: string | null;
+  assigned_site_name: string | null;
+  is_active: boolean;
+  created_at: string | null;
+  created_by_name: string | null;
+}
 export interface CostCenter { cost_center_id: string; code: string; department_name: string }
 export interface Site { site_id: string; site_code: string; site_name: string; cost_centers: CostCenter[] }
 export interface SiteRecord { site_id: string }
@@ -113,7 +122,7 @@ export interface Replenishment extends SiteRecord {
   pr_number: string | null; reason: string | null;
 }
 export const roleLabels: Record<Role, string> = {
-  REQUESTOR: 'Requestor', ODM: 'ODM approver', PROCUREMENT_SPEC: 'Procurement specialist',
-  STRATEGIC_LEAD: 'Strategic lead', GR_CREATOR: 'GR creator', STOCKROOM: 'Stockroom',
+  REQUESTOR: 'Requestor', ODM: 'ODM', PROCUREMENT_SPEC: 'Procurement Specialist',
+  STRATEGIC_LEAD: 'Strategic Lead', GR_CREATOR: 'GR Creator', STOCKROOM: 'Stockroom',
   DCT: 'DCT', FINANCE: 'Finance', ADMIN: 'Administrator',
 };

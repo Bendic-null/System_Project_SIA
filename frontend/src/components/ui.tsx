@@ -11,6 +11,17 @@ import type { CatalogItem, CostCenter, NumberValue, Site, User } from '../types/
 import { decisionSchema } from '../validation/workflowSchemas';
 
 export const cn = (...values: Parameters<typeof clsx>) => twMerge(clsx(...values));
+
+export function BrandSymbol() {
+  return <span className="brand-symbol" aria-hidden="true">
+    <svg width="22" height="22" viewBox="0 0 64 64" shapeRendering="geometricPrecision">
+      <path fill="#ecfdf5" d="M2 50.03 28 5H36L14 43.1H42L46 50.03Z" />
+      <path fill="#6ee7b7" d="M2 50.03H46L32 25.78 36 18.86 58 56.96H6Z" />
+      <path fill="#10b981" stroke="rgba(6, 55, 43, 0.35)" d="M36 5 62 50.03 58 56.96 36 18.86 22 43.1H14Z" />
+    </svg>
+  </span>;
+}
+
 export const display = (status: string) => status.toLowerCase().replaceAll('_', ' ').replace(/^./, (c) => c.toUpperCase());
 export const qty = (value: NumberValue | null | undefined) => value == null ? '—' : new Intl.NumberFormat('en-PH', { maximumFractionDigits: 3 }).format(Number(value));
 export const money = (value: NumberValue, currency: string) => new Intl.NumberFormat('en-PH', { style: 'currency', currency, maximumFractionDigits: 4, minimumFractionDigits: 2 }).format(Number(value));

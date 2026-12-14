@@ -32,8 +32,14 @@ VALUES
   ('30000000-0000-4000-8000-000000000005', '99999999-0000-4000-8000-000000000001', 'Jomar Bautista',   'grcreator@sai.local',     'GR_CREATOR',       TRUE, NOW()),
   ('30000000-0000-4000-8000-000000000006', '99999999-0000-4000-8000-000000000001', 'Rina Fernandez',   'stockroom@sai.local',     'STOCKROOM',        TRUE, NOW()),
   ('30000000-0000-4000-8000-000000000007', '99999999-0000-4000-8000-000000000001', 'Dante Mercado',    'dct@sai.local',           'DCT',              TRUE, NOW()),
-  ('30000000-0000-4000-8000-000000000008', '99999999-0000-4000-8000-000000000001', 'Clarissa Tan',     'finance@sai.local',       'FINANCE',          TRUE, NOW()),
-  ('30000000-0000-4000-8000-000000000009', '99999999-0000-4000-8000-000000000001', 'System Admin',     'admin@sai.local',         'ADMIN',            TRUE, NOW())
+  ('30000000-0000-4000-8000-000000000008', '99999999-0000-4000-8000-000000000001', 'Clarissa Tan',     'finance@sai.local',       'FINANCE',          TRUE, NOW())
+ON CONFLICT (email) DO NOTHING;
+
+-- The single-admin trigger runs before ON CONFLICT, so skip this insert on repeat seeds.
+INSERT INTO users (user_id, tenant_id, full_name, email, role, is_active, created_at)
+SELECT '30000000-0000-4000-8000-000000000009', '99999999-0000-4000-8000-000000000001',
+       'System Admin', 'admin@sai.local', 'ADMIN', TRUE, NOW()
+WHERE NOT EXISTS (SELECT 1 FROM users WHERE role = 'ADMIN')
 ON CONFLICT (email) DO NOTHING;
 
 -- ============================================================================

@@ -1,15 +1,16 @@
 import os
+from pathlib import Path
 from dotenv import load_dotenv
 from psycopg import ClientCursor
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker, declarative_base
 
-load_dotenv()
+load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 
 DATABASE_URL = os.getenv("DATABASE_URL")
 # The legacy requisition decision compares and assigns one parameter to a PostgreSQL enum.
 # Client-side binding lets PostgreSQL infer the enum type independently in each context.
-engine = create_engine(DATABASE_URL, pool_pre_ping=True, connect_args={"cursor_factory": ClientCursor})
+engine = create_engine(DATABASE_URL, pool_pre_ping=True, hide_parameters=True, connect_args={"cursor_factory": ClientCursor})
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 
@@ -114,6 +115,89 @@ def ensure_order_lifecycle_timestamps():
                     ADD COLUMN IF NOT EXISTS submitted_at TIMESTAMP,
                     ADD COLUMN IF NOT EXISTS approved_at TIMESTAMP
             """))
+
+
+def ensure_auth_schema():
+    from .security import dummy_hash, hash_password, signing_key
+
+    signing_key()
+    dummy_hash()
+    with engine.begin() as connection:
+        connection.execute(text("SELECT pg_advisory_xact_lock(hashtext('sia_auth_schema'))"))
+        connection.execute(text("""
+            ALTER TABLE public.users
+                ADD COLUMN IF NOT EXISTS password_hash VARCHAR,
+                ADD COLUMN IF NOT EXISTS created_by UUID REFERENCES public.users(user_id),
+                ADD COLUMN IF NOT EXISTS auth_version BIGINT NOT NULL DEFAULT 0
+        """))
+        # Only the backend can read credentials or write the audit log used for revocation.
+        connection.execute(text("ALTER TABLE public.users ENABLE ROW LEVEL SECURITY"))
+        connection.execute(text("ALTER TABLE public.audit_events ENABLE ROW LEVEL SECURITY"))
+        connection.execute(text("REVOKE ALL ON public.users, public.audit_events FROM PUBLIC"))
+        connection.execute(text("""
+            DO $$
+            BEGIN
+                IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'anon') THEN
+                    REVOKE ALL ON public.users, public.audit_events FROM anon;
+                END IF;
+                IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'authenticated') THEN
+                    REVOKE ALL ON public.users, public.audit_events FROM authenticated;
+                END IF;
+            END $$;
+        """))
+        connection.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS users_email_lower ON public.users (lower(email))"))
+        # The partial unique index also covers concurrent attempts to insert the first admin.
+        connection.execute(text("""
+            CREATE UNIQUE INDEX IF NOT EXISTS users_single_admin ON public.users (role) WHERE role = 'ADMIN'
+        """))
+        connection.execute(text("""
+            CREATE OR REPLACE FUNCTION public.prevent_additional_admin_trigger()
+            RETURNS TRIGGER LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
+            BEGIN
+                IF TG_OP = 'DELETE' THEN
+                    IF OLD.role = 'ADMIN' THEN
+                        RAISE EXCEPTION 'SECURITY_POLICY_VIOLATION: Cannot delete the System Administrator.';
+                    END IF;
+                    RETURN OLD;
+                END IF;
+                IF TG_OP = 'INSERT' THEN
+                    IF NEW.role = 'ADMIN' AND EXISTS (SELECT 1 FROM public.users WHERE role = 'ADMIN') THEN
+                        RAISE EXCEPTION 'SECURITY_POLICY_VIOLATION: Cannot create another System Administrator account.';
+                    END IF;
+                ELSE
+                    IF NEW.role = 'ADMIN' AND OLD.role <> 'ADMIN' THEN
+                        RAISE EXCEPTION 'SECURITY_POLICY_VIOLATION: Cannot escalate an existing user to System Administrator.';
+                    END IF;
+                    IF OLD.role = 'ADMIN' AND (NEW.role IS DISTINCT FROM OLD.role OR NEW.is_active IS NOT TRUE) THEN
+                        RAISE EXCEPTION 'SECURITY_POLICY_VIOLATION: Cannot demote or deactivate the System Administrator.';
+                    END IF;
+                    IF (NEW.password_hash, NEW.role, NEW.is_active, NEW.email, NEW.tenant_id)
+                       IS DISTINCT FROM (OLD.password_hash, OLD.role, OLD.is_active, OLD.email, OLD.tenant_id) THEN
+                        NEW.auth_version := OLD.auth_version + 1;
+                    END IF;
+                END IF;
+                RETURN NEW;
+            END $$;
+        """))
+        connection.execute(text("DROP TRIGGER IF EXISTS trg_prevent_additional_admin ON public.users"))
+        connection.execute(text("""
+            CREATE TRIGGER trg_prevent_additional_admin BEFORE INSERT OR UPDATE OR DELETE ON public.users
+            FOR EACH ROW EXECUTE FUNCTION public.prevent_additional_admin_trigger()
+        """))
+        pending = connection.execute(text("""
+            SELECT user_id, split_part(lower(email), '@', 1) AS login FROM public.users
+            WHERE password_hash IS NULL AND lower(email) LIKE '%@sai.local'
+        """)).all()
+        default_password = os.getenv("DEV_SEED_PASSWORD", "")
+        for user_id, login in pending:
+            key = f"DEV_SEED_PASSWORD_{login.upper()}"
+            password = os.getenv(key, default_password)
+            if len(password.strip()) < 8 or len(password) > 256:
+                raise RuntimeError("Configure a valid QA seed password in backend/.env.")
+            connection.execute(text("""
+                UPDATE public.users SET password_hash = :digest
+                WHERE user_id = :id AND password_hash IS NULL
+            """), {"digest": hash_password(password), "id": user_id})
 
 
 def get_db():

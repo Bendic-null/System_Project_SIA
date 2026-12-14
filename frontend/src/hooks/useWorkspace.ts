@@ -25,7 +25,7 @@ export function useWorkspaceResource<T>(api: ApiClient, path: string, revision: 
   return { data: result?.path === path ? result.data : undefined, error };
 }
 
-export function useWorkspace(api: ApiClient, revision: number, connectionAttempt: number) {
+export function useWorkspace(api: ApiClient, revision: number, connectionAttempt: number, role: User['role']) {
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [error, setError] = useState('');
   const catalog = useWorkspaceResource<{ items: CatalogItem[] }>(api, '/master-data/catalog', revision);
@@ -34,13 +34,15 @@ export function useWorkspace(api: ApiClient, revision: number, connectionAttempt
     const get = <T,>(path: string) => api.items<T>(path, controller.signal);
     setError('');
     Promise.all([
-      get<User>('/master-data/users'), get<Site>('/master-data/sites'), get<Supplier>('/master-data/suppliers'),
+      role === 'STOCKROOM' ? get<User>('/master-data/users') : [],
+      get<Site>('/master-data/sites'),
+      role === 'PROCUREMENT_SPEC' || role === 'STRATEGIC_LEAD' ? get<Supplier>('/master-data/suppliers') : [],
     ]).then(([users, sites, suppliers]) => {
       if (!controller.signal.aborted) setWorkspace({ users, sites, suppliers });
     }).catch((cause: Error) => {
       if (!controller.signal.aborted) setError(cause.message);
     });
     return () => controller.abort();
-  }, [api, connectionAttempt]);
+  }, [api, connectionAttempt, role]);
   return { workspace, catalog: catalog.data?.items ?? [], error: error || catalog.error };
 }

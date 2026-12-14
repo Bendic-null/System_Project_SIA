@@ -1,3 +1,8 @@
+export function initials(name: string) {
+  const words = name.trim().split(/\s+/);
+  return (words[0].slice(0, 1) + (words.length > 1 ? words[words.length - 1].slice(0, 1) : '')).toUpperCase();
+}
+
 const auditClock = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Asia/Manila',
   year: 'numeric', month: '2-digit', day: '2-digit',

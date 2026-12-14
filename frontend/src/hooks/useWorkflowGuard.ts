@@ -1,31 +1,16 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { ApiError, type ApiClient } from '../api/client';
 import type { Role, User } from '../types/workflow';
-import { canView, resolveView, ROLE_NAV_CONFIG } from './roleNavigation';
+import { canView, dashboard, resolveView } from './roleNavigation';
 import { navigateWorkspace, useWorkspaceLocation, type Department } from './workspaceLocation';
 
 // Never mount a protected view while resolving a role change or invalid deep link.
-export function useGuardedRoute(user: User | undefined, siteId: string | undefined, api: ApiClient) {
+export function useGuardedRoute(user: User | undefined) {
   const search = useWorkspaceLocation();
   const route = user && resolveView(user.role, new URLSearchParams(search));
   useLayoutEffect(() => {
-    if (!user || !siteId || route) return;
-    const { landing } = ROLE_NAV_CONFIG[user.role];
-    if (landing.tab !== 'purchasing') {
-      navigateWorkspace(landing, true);
-      return;
-    }
-    const controller = new AbortController();
-    const openPurchasing = (urgent: boolean) => {
-      if (!controller.signal.aborted && window.location.search === search) {
-        navigateWorkspace(urgent ? { tab: 'purchasing', subtab: 'urgent' } : landing, true);
-      }
-    };
-    api.get<{ pagination: { total_count: number } }>(
-      `/purchase-requests/purchasing-review?site_id=${siteId}&page_size=5`, controller.signal,
-    ).then((page) => openPurchasing(page.pagination.total_count > 0)).catch(() => openPurchasing(false));
-    return () => controller.abort();
-  }, [api, route, search, siteId, user]);
+    if (user && !route) navigateWorkspace(dashboard, true);
+  }, [user, route, search]);
   return route;
 }
 

@@ -4,29 +4,44 @@ from fastapi import Depends, Header, HTTPException, Request, status
 from fastapi.encoders import jsonable_encoder
 from sqlalchemy.orm import Session
 from sqlalchemy import text
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from jwt import InvalidTokenError
+
 from .database import get_db
+from .security import decode_access_token
+
+
+bearer = HTTPBearer(auto_error=False)
+
+
+def unauthorized():
+    raise HTTPException(status_code=401, headers={"WWW-Authenticate": "Bearer"},
+                        detail={"error": "UNAUTHORIZED", "message": "Sign in to continue."})
+
 
 def get_current_user(
-    x_dev_user_email: Optional[str] = Header(default=None),
-    db: Session = Depends(get_db)
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
+    db: Session = Depends(get_db),
 ):
-    if not x_dev_user_email:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail={"error": "UNAUTHORIZED", "message": "Provide X-Dev-User-Email header (e.g. requestor@sai.local)."}
-        )
+    if not credentials:
+        unauthorized()
+    try:
+        claims = decode_access_token(credentials.credentials)
+    except (InvalidTokenError, ValueError, TypeError, OverflowError):
+        unauthorized()
 
-    user = db.execute(
-        text("SELECT user_id, tenant_id, full_name, email, role, is_active FROM users WHERE email = :email"),
-        {"email": x_dev_user_email}
-    ).mappings().first()
+    logout_key = f"logout:{claims['jti']}"
+    user = db.execute(text("""
+        SELECT user_id, tenant_id, full_name, email, role, is_active, auth_version
+        FROM public.users
+        WHERE user_id = :id AND is_active IS TRUE
+          AND NOT EXISTS (SELECT FROM audit_events WHERE idempotency_key = :logout)
+    """), {"id": claims["sub"], "logout": logout_key}).mappings().first()
+    if (not user or user["auth_version"] != claims["ver"] or user["email"] != claims["email"]
+            or user["role"] != claims["role"]):
+        unauthorized()
+    return {**user, "logout_key": logout_key}
 
-    if not user or not user["is_active"]:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail={"error": "INVALID_USER", "message": "Active user not found."}
-        )
-    return dict(user)
 
 def require_roles(*allowed_roles: str):
     def check_role(user: dict = Depends(get_current_user)):

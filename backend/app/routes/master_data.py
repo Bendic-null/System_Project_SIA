@@ -4,91 +4,120 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.guard import get_current_user
+from app.core.guard import get_current_user, require_roles
 from app.core.workflow import (LOW_STOCK, MATERIAL_DEFAULT_CENTER, PR_STATUS_SQL, READY_FOR_INVOICE,
                                REQUEST_SUPPLIER_REQUIREMENTS, fail, one, pr_scope, require_row, rows)
-from .history import recent_activity
+from .history import recent_activities
 
 router = APIRouter(prefix="/api/v1/master-data", tags=["Master data"])
 dashboard_router = APIRouter(prefix="/api/v1/dashboard", tags=["Dashboard"])
+
+# Each aggregate returns one row. Only authorized groups participate, all
+# using the same tenant and site boundary.
+MY_REQUESTS = f"""
+    SELECT COUNT(*) FILTER (WHERE pr.status = 'DRAFT') AS my_draft_prs,
+           COUNT(*) FILTER (WHERE pr.status = 'RETURNED') AS my_returned_prs,
+           COUNT(*) FILTER (WHERE {PR_STATUS_SQL} = 'PENDING_ODM') AS my_pending_odm_prs,
+           COUNT(*) FILTER (WHERE pr.status = 'APPROVED') AS my_approved_prs
+    FROM purchase_requests pr JOIN selected_sites USING (site_id)
+    WHERE pr.requestor_id = :viewer
+"""
+SITE_REQUESTS = f"""
+    SELECT COUNT(*) FILTER (WHERE pr.status IN ('DRAFT', 'PENDING_ODM', 'RETURNED', 'APPROVED')) AS active_prs_count,
+           COUNT(*) FILTER (WHERE {PR_STATUS_SQL} = 'PENDING_ODM') AS pending_odm_total,
+           COUNT(*) FILTER (WHERE pr.status = 'RETURNED') AS returned_total,
+           COUNT(*) FILTER (WHERE pr.status = 'REJECTED') AS rejected_total,
+           COUNT(*) FILTER (WHERE pr.is_urgent AND pr.status IN
+                            ('DRAFT', 'PENDING_ODM', 'RETURNED', 'APPROVED')) AS urgent_prs_total
+    FROM purchase_requests pr JOIN selected_sites USING (site_id)
+"""
+URGENT_APPROVALS = f"""
+    SELECT COUNT(*) AS urgent_approvals_pending
+    FROM purchase_requests pr JOIN selected_sites USING (site_id)
+    WHERE {PR_STATUS_SQL} = 'PENDING_PURCHASING'
+"""
+RFQ_PROGRESS = """
+    SELECT COUNT(*) AS open_rfqs_count,
+           COUNT(*) FILTER (WHERE quotes >= 3) AS rfqs_with_three_quotes_count,
+           COALESCE(SUM(LEAST(quotes, 3)), 0) AS quotes_toward_minimum,
+           COUNT(*) * 3 AS quotes_required
+    FROM (
+        SELECT r.rfq_id, COUNT(DISTINCT q.supplier_id) AS quotes
+        FROM rfqs r JOIN purchase_requests pr USING (pr_id) JOIN selected_sites USING (site_id)
+        LEFT JOIN quotations q USING (rfq_id)
+        WHERE r.status IN ('OPEN', 'EVALUATION')
+        GROUP BY r.rfq_id
+    ) progress
+"""
+ORDERS = """
+    SELECT COUNT(*) AS active_pos_count,
+           COUNT(*) FILTER (WHERE p.status IN ('DISPATCHED', 'PARTIALLY_RECEIVED')) AS dispatched_pos_count
+    FROM purchase_orders p JOIN purchase_requests pr USING (pr_id) JOIN selected_sites USING (site_id)
+    WHERE p.status IN ('PENDING_APPROVAL', 'DISPATCHED', 'PARTIALLY_RECEIVED')
+"""
+SUPPLIER_COUNTS = """
+    SELECT COUNT(DISTINCT sp.supplier_id) FILTER (WHERE cc.code LIKE '%-QA') AS accredited_suppliers_qa_count,
+           COUNT(DISTINCT sp.supplier_id) FILTER (WHERE cc.code LIKE '%-PROD') AS accredited_suppliers_prod_count
+    FROM suppliers sp JOIN supplier_materials sm USING (supplier_id)
+    JOIN cost_center_materials cm USING (material_id) JOIN cost_centers cc USING (cost_center_id)
+    JOIN selected_sites USING (site_id)
+    WHERE sp.is_active AND sp.is_approved_vendor
+"""
+RECEIPTS = """
+    SELECT COUNT(*) FILTER (WHERE g.status = 'PENDING_INSPECTION') AS pending_grs_count,
+           COUNT(DISTINCT p.po_id) FILTER (WHERE g.status = 'PENDING_INSPECTION'
+               AND p.status IN ('DISPATCHED', 'PARTIALLY_RECEIVED')) AS dispatched_pos_awaiting_gr,
+           COUNT(*) FILTER (WHERE g.status = 'GR_POSTED') AS posted_grs_count
+    FROM goods_receipts g JOIN purchase_orders p USING (po_id)
+    JOIN purchase_requests pr USING (pr_id) JOIN selected_sites USING (site_id)
+"""
+STOCK_ALERTS = f"""
+    SELECT COUNT(*) AS low_stock_alerts_count
+    FROM inventory_balances b JOIN selected_sites USING (site_id) WHERE {LOW_STOCK}
+"""
+ISSUES = """
+    SELECT COUNT(*) AS open_mis_count FROM stock_issues i JOIN selected_sites USING (site_id)
+    WHERE i.status <> 'ACKNOWLEDGED'
+"""
+REORDERS = """
+    SELECT COUNT(*) AS pending_replenishments_count FROM replenishments r
+    JOIN selected_sites USING (site_id) WHERE r.status = 'PENDING_LEAD'
+"""
+UNBILLED_RECEIPTS = f"""
+    SELECT COUNT(*) AS posted_grs_awaiting_invoice FROM goods_receipts g JOIN purchase_orders p USING (po_id)
+    JOIN purchase_requests pr USING (pr_id) JOIN selected_sites USING (site_id)
+    WHERE {READY_FOR_INVOICE}
+"""
+INVOICES = """
+    SELECT COUNT(*) FILTER (WHERE i.match_status IN ('LOGGED', 'MATCHED', 'VARIANCE_DISPUTED'))
+               AS unmatched_or_unpaid_invoices_count,
+           COUNT(*) FILTER (WHERE i.match_status = 'MATCHED') AS matched_invoices_count,
+           COUNT(*) FILTER (WHERE i.match_status = 'VARIANCE_DISPUTED') AS variance_invoices_count,
+           COUNT(*) FILTER (WHERE i.match_status = 'PAID') AS paid_invoices_count,
+           COALESCE(SUM(i.billed_amount) FILTER (WHERE i.currency = 'PHP'), 0) AS total_billed_php
+    FROM supplier_invoices i JOIN purchase_orders p USING (po_id)
+    JOIN purchase_requests pr USING (pr_id) JOIN selected_sites USING (site_id)
+"""
+PURCHASING_METRICS = (URGENT_APPROVALS, RFQ_PROGRESS, ORDERS, SUPPLIER_COUNTS)
+WAREHOUSE_METRICS = (RECEIPTS, STOCK_ALERTS, ISSUES, REORDERS)
+ACCOUNTS_METRICS = (UNBILLED_RECEIPTS, INVOICES)
+DASHBOARD_METRICS = {
+    "REQUESTOR": (MY_REQUESTS, STOCK_ALERTS),
+    "ODM": (SITE_REQUESTS, STOCK_ALERTS),
+    "PROCUREMENT_SPEC": PURCHASING_METRICS,
+    "STRATEGIC_LEAD": PURCHASING_METRICS,
+    "GR_CREATOR": WAREHOUSE_METRICS,
+    "STOCKROOM": WAREHOUSE_METRICS,
+    "DCT": ACCOUNTS_METRICS,
+    "FINANCE": ACCOUNTS_METRICS,
+    "ADMIN": (SITE_REQUESTS, *PURCHASING_METRICS, *WAREHOUSE_METRICS, *ACCOUNTS_METRICS),
+}
 
 
 @dashboard_router.get("/summary")
 def dashboard_summary(site_id: UUID | None = None, user: dict = Depends(get_current_user),
                       db: Session = Depends(get_db)):
-    role = user["role"]
-    admin = role == "ADMIN"
-    buyer = role in ("PROCUREMENT_SPEC", "STRATEGIC_LEAD")
-    warehouse = role in ("GR_CREATOR", "STOCKROOM")
-    accounts = role in ("DCT", "FINANCE")
-    # Only include aggregates the role can inspect. Each subquery produces one row,
-    # keeping line counts and one-to-many joins out of the document totals.
-    groups = []
-    if admin or buyer or role in ("REQUESTOR", "ODM"):
-        fields = ["""COUNT(*) FILTER (WHERE pr.is_urgent AND pr.status IN
-                     ('DRAFT', 'PENDING_ODM', 'RETURNED', 'APPROVED')) AS urgent_prs_count"""]
-        if admin or buyer:
-            fields.append(f"COUNT(*) FILTER (WHERE {PR_STATUS_SQL} = 'PENDING_PURCHASING') AS pending_purchasing_count")
-        if not buyer:
-            fields.extend([
-                """COUNT(*) FILTER (WHERE pr.status IN ('DRAFT', 'PENDING_ODM', 'RETURNED', 'APPROVED'))
-                   AS active_prs_count""",
-                f"COUNT(*) FILTER (WHERE {PR_STATUS_SQL} = 'PENDING_ODM') AS pending_odm_count",
-            ])
-        if role == "REQUESTOR":
-            fields.extend([
-                "COUNT(*) FILTER (WHERE pr.status = 'DRAFT') AS drafts_count",
-                "COUNT(*) FILTER (WHERE pr.status = 'RETURNED') AS returned_prs_count",
-                """COUNT(*) FILTER (WHERE pr.status = 'CONVERTED_TO_ISSUE' AND NOT EXISTS (
-                       SELECT 1 FROM stock_issues i WHERE i.pr_id = pr.pr_id
-                   )) + (SELECT COUNT(*) FROM stock_issues i JOIN selected_sites USING (site_id)
-                         WHERE i.requestor_id = :viewer AND i.status = 'READY_TO_PICK') AS ready_for_issue_count""",
-            ])
-        if role == "ODM":
-            fields.append("""COUNT(*) FILTER (WHERE pr.status = 'APPROVED' AND pr.odm_approver_id = :viewer
-                AND date_trunc('month', pr.approved_at AT TIME ZONE current_setting('TimeZone') AT TIME ZONE 'Asia/Manila')
-                    = date_trunc('month', NOW() AT TIME ZONE 'Asia/Manila')) AS approved_this_cycle_count""")
-        groups.append(f"""SELECT {', '.join(fields)} FROM purchase_requests pr
-                          JOIN selected_sites USING (site_id) WHERE {pr_scope(user)}""")
-
-    if admin or buyer:
-        groups.extend([
-            """SELECT COUNT(*) AS open_rfqs_count FROM rfqs r JOIN purchase_requests pr USING (pr_id)
-               JOIN selected_sites USING (site_id) WHERE r.status IN ('OPEN', 'EVALUATION')""",
-            """SELECT COUNT(*) AS active_pos_count,
-                      COUNT(*) FILTER (WHERE p.status = 'PENDING_APPROVAL') AS pending_dispatch_count,
-                      COUNT(*) FILTER (WHERE p.status IN ('DISPATCHED', 'PARTIALLY_RECEIVED')) AS dispatched_pos_count
-               FROM purchase_orders p JOIN purchase_requests pr USING (pr_id) JOIN selected_sites USING (site_id)
-               WHERE p.status IN ('PENDING_APPROVAL', 'DISPATCHED', 'PARTIALLY_RECEIVED')""",
-        ])
-    if admin or warehouse:
-        groups.append("""SELECT COUNT(*) AS pending_grs_count, COUNT(DISTINCT p.po_id) AS awaiting_gr_count
-                         FROM goods_receipts g JOIN purchase_orders p USING (po_id)
-                         JOIN purchase_requests pr USING (pr_id) JOIN selected_sites USING (site_id)
-                         WHERE g.status = 'PENDING_INSPECTION'""")
-    if admin or warehouse or role == "ODM":
-        groups.append(f"""SELECT COUNT(*) AS low_stock_alerts_count FROM inventory_balances b
-                          JOIN selected_sites USING (site_id) WHERE {LOW_STOCK}""")
-    if warehouse:
-        groups.extend([
-            """SELECT COUNT(*) AS pending_replenishments_count FROM replenishments r
-               JOIN selected_sites USING (site_id) WHERE r.status = 'PENDING_LEAD'""",
-            """SELECT COUNT(*) AS open_disputes_count FROM issue_disputes d JOIN stock_issues i USING (issue_id)
-               JOIN selected_sites USING (site_id) WHERE d.status <> 'CLOSED'""",
-        ])
-    if admin or accounts:
-        groups.extend([
-            f"""SELECT COUNT(*) AS ready_for_invoice_count FROM goods_receipts g JOIN purchase_orders p USING (po_id)
-                JOIN purchase_requests pr USING (pr_id) JOIN selected_sites USING (site_id)
-                WHERE {READY_FOR_INVOICE}""",
-            """SELECT COUNT(*) FILTER (WHERE i.match_status IN ('LOGGED', 'MATCHED', 'VARIANCE_DISPUTED'))
-                          AS unmatched_or_unpaid_invoices_count,
-                      COUNT(*) FILTER (WHERE i.match_status = 'MATCHED') AS matched_invoices_count,
-                      COUNT(*) FILTER (WHERE i.match_status = 'VARIANCE_DISPUTED') AS invoice_variances_count,
-                      COUNT(*) FILTER (WHERE i.match_status = 'PAID') AS paid_invoices_count
-               FROM supplier_invoices i JOIN purchase_orders p USING (po_id)
-               JOIN purchase_requests pr USING (pr_id) JOIN selected_sites USING (site_id)""",
-        ])
+    groups = DASHBOARD_METRICS.get(user["role"])
     if not groups:
         fail(403, "FORBIDDEN_ROLE", "No dashboard is available for this role.")
     aggregates = " CROSS JOIN ".join(f"({sql}) AS metrics_{index}" for index, sql in enumerate(groups))
@@ -98,7 +127,7 @@ def dashboard_summary(site_id: UUID | None = None, user: dict = Depends(get_curr
         )
         SELECT * FROM {aggregates} WHERE EXISTS (SELECT 1 FROM selected_sites)
     """, tenant=user["tenant_id"], viewer=user["user_id"], site=site_id)
-    return {"kpis": dict(require_row(result, "Site")), "recent_activity": recent_activity(db, user, site_id)}
+    return {"kpis": dict(require_row(result, "Site")), "recent_activities": recent_activities(db, user, site_id)}
 
 
 @router.get("/sites")
@@ -180,9 +209,12 @@ def list_suppliers(pr_id: UUID | None = None, material_ids: list[str] | None = Q
 
 
 @router.get("/users")
-def list_users(audit_scope: bool = False, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+def list_users(audit_scope: bool = False, user: dict = Depends(require_roles("ADMIN", "STOCKROOM")),
+               db: Session = Depends(get_db)):
     return {"items": rows(db, """
-        SELECT user_id, full_name, email, role FROM users
-        WHERE :global_directory OR (tenant_id = :tenant AND is_active) ORDER BY full_name, user_id
-    """, tenant=user["tenant_id"], global_directory=audit_scope and user["role"] == "ADMIN")}
+        SELECT user_id, full_name, CASE WHEN :admin THEN email END AS email, role FROM users
+        WHERE :global_directory OR (tenant_id = :tenant AND is_active AND (:admin OR role = 'REQUESTOR'))
+        ORDER BY full_name, user_id
+    """, tenant=user["tenant_id"], admin=user["role"] == "ADMIN",
+        global_directory=audit_scope and user["role"] == "ADMIN")}
 

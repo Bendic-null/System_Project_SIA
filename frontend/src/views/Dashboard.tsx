@@ -1,104 +1,33 @@
 import { useEffect, useState } from 'react';
 import {
-  AlarmClock, ArrowRight, Boxes, CheckCheck, ChevronRight, CircleAlert, CircleCheck, ClipboardCheck,
-  ClipboardList, FileCheck2, FilePenLine, FileWarning, PackageCheck, PackageMinus, ReceiptText,
-  RefreshCw, RotateCcw, ShoppingCart, Truck, Wallet, type LucideIcon,
+  AlarmClock, ArrowRight, Boxes, ChevronRight, CircleCheck, ClipboardCheck, ClipboardList,
+  FileCheck2, FilePenLine, FileWarning, History, MapPin, PackageCheck, PackageMinus,
+  ReceiptText, RotateCcw, ShoppingCart, Truck, Users, Wallet, type LucideIcon,
 } from 'lucide-react';
-import { Empty, Panel, Status, Table, qty, type ViewProps } from '../components/ui';
-import { adminWorkspaces } from '../hooks/roleNavigation';
+import { Empty, Panel, Status, Table, money, qty, type ViewProps } from '../components/ui';
+import { ROLE_NAV_CONFIG } from '../hooks/roleNavigation';
 import { useWorkspaceResource } from '../hooks/useWorkspace';
 import { navigateWorkspace } from '../hooks/workspaceLocation';
 import { roleLabels, type Role } from '../types/workflow';
 import { formatAuditTimestamp } from '../utils/formatters';
 
-type Metric = readonly [string, string, LucideIcon, 'amber' | 'green' | 'slate', string?];
-const urgent = ['urgent_prs_count', 'Urgent PRs', AlarmClock, 'amber'] as const;
-const openRfqs = ['open_rfqs_count', 'Open RFQs', FileCheck2, 'slate'] as const;
-const lowStock = ['low_stock_alerts_count', 'Low-Stock Alerts', PackageMinus, 'amber'] as const;
-const purchasing = [
-  urgent, openRfqs,
-  ['pending_dispatch_count', 'POs Pending Dispatch', ClipboardCheck, 'amber'],
-  ['dispatched_pos_count', 'Active Dispatched POs', Truck, 'green'],
-] as const;
-const warehouse = [
-  ['awaiting_gr_count', 'Dispatched POs Awaiting GR', Truck, 'amber'],
-  lowStock,
-  ['pending_replenishments_count', 'Replenishments Pending Lead', Boxes, 'slate'],
-  ['open_disputes_count', 'Open Issue Disputes', CircleAlert, 'amber'],
-] as const;
-const accounts = [
-  ['ready_for_invoice_count', 'Posted GRs Ready for Invoice', PackageCheck, 'slate'],
-  ['matched_invoices_count', 'Invoices Matched (Ready to Pay)', CheckCheck, 'green'],
-  ['invoice_variances_count', '3-Way Match Variances', FileWarning, 'amber'],
-  ['paid_invoices_count', 'Paid Invoices', Wallet, 'green'],
-] as const;
-const metrics: Record<Role, readonly Metric[]> = {
-  ADMIN: [
-    ['active_prs_count', 'Active PRs', ClipboardList, 'slate'],
-    ['pending_odm_count', 'Pending ODM Review', ClipboardCheck, 'amber'],
-    urgent, openRfqs,
-    ['active_pos_count', 'Active POs', ShoppingCart, 'green'],
-    ['pending_grs_count', 'Pending GR Inspections', PackageCheck, 'amber'],
-    ['unmatched_or_unpaid_invoices_count', 'Unmatched or Unpaid Invoices', ReceiptText, 'slate'],
-    lowStock,
-  ],
-  REQUESTOR: [
-    ['drafts_count', 'My Active Drafts', FilePenLine, 'slate'],
-    ['pending_odm_count', 'Pending ODM Review', ClipboardCheck, 'amber'],
-    ['returned_prs_count', 'Returned (Needs Action)', RotateCcw, 'amber'],
-    ['ready_for_issue_count', 'Ready for Stock Issue', PackageCheck, 'green', 'Converted requests awaiting an issue and stock issues ready to pick'],
-  ],
-  ODM: [
-    ['pending_odm_count', 'Pending My Approval', ClipboardCheck, 'amber'],
-    urgent,
-    ['approved_this_cycle_count', 'Approved This Cycle', CircleCheck, 'green', 'Your approvals this calendar month in Manila'],
-    ['low_stock_alerts_count', 'Site Low-Stock Items', PackageMinus, 'amber'],
-  ],
-  PROCUREMENT_SPEC: purchasing, STRATEGIC_LEAD: purchasing,
-  GR_CREATOR: warehouse, STOCKROOM: warehouse,
-  DCT: accounts, FINANCE: accounts,
-};
-
 interface Activity {
   event_id: string;
-  created_at: string;
   document_number: string;
-  actor_name: string | null;
-  actor_role: Role | null;
-  department: string | null;
-  from_status: string | null;
+  entity_type: string;
+  action_label: string;
   to_status: string | null;
+  created_at: string;
 }
 
+type Counts = Record<string, number>;
 interface Summary {
-  kpis: Record<string, number>;
-  recent_activity: Activity[];
+  kpis: Counts;
+  recent_activities: Activity[];
 }
 
-function AuditSnapshot({ events }: { events?: Activity[] }) {
-  return <Panel title="Recent Activity" blurb="Latest changes across departments at this site, in Manila time."
-    className="overflow-hidden max-sm:[&_.panel-head]:flex-col" action={<button type="button" className="btn primary"
-      onClick={() => navigateWorkspace({ tab: 'history' })}>Open Global History &amp; Audit Trail <ArrowRight size={16} /></button>}>
-    {events?.length ? <Table headings={['Date & Time', 'User', 'Department', 'Transition', 'Reference #']}>
-      {events.map((entry) => <tr key={entry.event_id}>
-        <td><time className="whitespace-nowrap tabular-nums" dateTime={entry.created_at}>{formatAuditTimestamp(entry.created_at)}</time></td>
-        <td>{entry.actor_name ?? '—'}{entry.actor_role && <small className="block text-slate-600">{roleLabels[entry.actor_role]}</small>}</td>
-        <td>{entry.department ?? '—'}</td>
-        <td><div className="flex flex-wrap items-center gap-1.5">
-          {entry.from_status && entry.from_status !== 'NONE' && <>
-            <Status value={entry.from_status} /><ArrowRight size={14} aria-label="to" />
-          </>}
-          {entry.to_status && <Status value={entry.to_status} />}
-        </div></td>
-        <td className="mono max-w-48 wrap-anywhere font-semibold">{entry.document_number}</td>
-      </tr>)}
-    </Table> : <Empty>{events ? 'No activity recorded at this site yet.' : 'Loading recent activity…'}</Empty>}
-  </Panel>;
-}
-
-export default function Dashboard({ api, site, user, revision }: ViewProps) {
+function useSummary({ api, site, revision }: ViewProps) {
   const [refresh, setRefresh] = useState(0);
-  const { data, error } = useWorkspaceResource<Summary>(api, `/dashboard/summary?site_id=${site.site_id}`, revision + refresh);
   useEffect(() => {
     const reload = () => { if (!document.hidden) setRefresh((n) => n + 1); };
     const timer = window.setInterval(reload, 60000);
@@ -108,40 +37,169 @@ export default function Dashboard({ api, site, user, revision }: ViewProps) {
       document.removeEventListener('visibilitychange', reload);
     };
   }, []);
-  const admin = user.role === 'ADMIN';
-  return <div className="section-stack mb-5">
-    {error && <div className="notice danger" role="alert">Could not refresh the dashboard. {error}
-      <button className="btn secondary small" onClick={() => setRefresh((n) => n + 1)}>Retry</button></div>}
-    <section aria-label="Action summary" aria-busy={!data && !error}>
-      {admin && <div className="mb-3 flex items-center justify-between gap-2">
-        <h2 className="font-bold">Operational Summary <span className="tag ml-1">{site.site_code}</span></h2>
-        <button className="btn secondary small" onClick={() => setRefresh((n) => n + 1)}><RefreshCw size={14} /> Refresh</button>
-      </div>}
-      <div className="stats-grid">
-        {metrics[user.role].map(([key, label, Icon, tone, hint]) =>
-          <div key={key} className="stat" title={hint}>
-            <span className={`stat-icon stat-${tone}`}><Icon size={19} /></span>
-            <div><span>{label}</span><strong>{qty(data?.kpis[key])}</strong></div>
-          </div>)}
-      </div>
-    </section>
-    {admin && <>
-      <section aria-label="All workspaces">
-        <h2 className="pb-3 font-bold">All Workspaces</h2>
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          {adminWorkspaces.map((item) => <button key={item.name} type="button" onClick={() => navigateWorkspace(item)}
-            className="panel group flex flex-col gap-2 p-4 text-left transition-colors hover:border-emerald-600">
-            <span className="flex w-full items-center gap-2">
-              <item.icon size={18} className="shrink-0 text-emerald-800" />
-              <strong className="text-sm leading-snug">{item.name}</strong>
-              <ChevronRight size={16} className="ml-auto shrink-0 text-slate-400 group-hover:text-emerald-800" />
-            </span>
-            <span className="text-xs leading-relaxed text-slate-600">{item.summary}</span>
-            <span className="tag mt-auto self-start">{qty(data?.kpis[item.metric])} {item.badge}</span>
-          </button>)}
+  return useWorkspaceResource<Summary>(api, `/dashboard/summary?site_id=${site.site_id}`, revision + refresh);
+}
+
+interface Metric {
+  label: string;
+  icon: LucideIcon;
+  value: (counts: Counts) => string;
+  detail: string | ((counts: Counts) => string);
+  tone?: 'amber' | 'sky' | 'green';
+}
+
+function countLabel(value: number, label: string) {
+  return `${qty(value)} ${label}${value === 1 ? '' : 's'}`;
+}
+
+const purchasing: Metric[] = [
+  { label: 'Urgent Approvals', icon: AlarmClock, tone: 'amber',
+    value: k => qty(k.urgent_approvals_pending), detail: 'Awaiting Purchasing review' },
+  { label: 'Open RFQs (3-Quote Progress)', icon: FileCheck2, tone: 'sky',
+    value: k => qty(k.open_rfqs_count), detail: k => k.open_rfqs_count
+      ? `${qty(k.quotes_toward_minimum)} of ${qty(k.quotes_required)} quotes · ${countLabel(k.rfqs_with_three_quotes_count, 'RFQ')} with 3+`
+      : '3 supplier quotes per RFQ' },
+  { label: 'Active / Dispatched POs', icon: Truck,
+    value: k => `${qty(k.active_pos_count)} / ${qty(k.dispatched_pos_count)}`, detail: 'Includes partial deliveries' },
+  { label: 'Accredited Suppliers', icon: Users, tone: 'sky',
+    value: k => `QA: ${qty(k.accredited_suppliers_qa_count)} · PROD: ${qty(k.accredited_suppliers_prod_count)}`,
+    detail: 'Approved vendors by cost center' },
+];
+
+const warehouse: Metric[] = [
+  { label: 'Dispatched POs Awaiting GR', icon: Truck, tone: 'amber',
+    value: k => qty(k.dispatched_pos_awaiting_gr), detail: 'Awaiting inspection' },
+  { label: 'Posted Digital GRs', icon: PackageCheck,
+    value: k => qty(k.posted_grs_count), detail: 'Posted at this site' },
+  { label: 'Low-Stock / Reorder Alerts', icon: PackageMinus, tone: 'amber',
+    value: k => qty(k.low_stock_alerts_count), detail: k => `${countLabel(k.pending_replenishments_count, 'replenishment')} pending review` },
+  { label: 'Open Material Issue Slips', icon: ClipboardList, tone: 'sky',
+    value: k => qty(k.open_mis_count), detail: 'Awaiting issue or acknowledgment' },
+];
+
+const accounts: Metric[] = [
+  { label: 'Posted GRs Awaiting Invoice', icon: PackageCheck, tone: 'sky',
+    value: k => qty(k.posted_grs_awaiting_invoice), detail: 'Available for matching' },
+  { label: 'Matched Invoices', icon: CircleCheck,
+    value: k => qty(k.matched_invoices_count), detail: 'Ready for Finance' },
+  { label: '3-Way Match Variances', icon: FileWarning, tone: 'amber',
+    value: k => qty(k.variance_invoices_count), detail: 'Disputed invoices' },
+  { label: 'Total Billed Value (PHP ₱)', icon: Wallet,
+    value: k => money(k.total_billed_php, 'PHP'), detail: k => countLabel(k.paid_invoices_count, 'paid invoice') },
+];
+
+const metrics: Record<Role, Metric[]> = {
+  REQUESTOR: [
+    { label: 'Draft PRs', icon: FilePenLine, tone: 'sky', value: k => qty(k.my_draft_prs), detail: 'Saved for submission' },
+    { label: 'Returned (Needs Revision)', icon: RotateCcw, tone: 'amber',
+      value: k => qty(k.my_returned_prs), detail: 'Review feedback and resubmit' },
+    { label: 'Pending ODM / Approved', icon: ClipboardCheck,
+      value: k => `${qty(k.my_pending_odm_prs)} / ${qty(k.my_approved_prs)}`, detail: 'Your purchase requests' },
+    { label: 'Low-Stock Site Alerts', icon: PackageMinus, tone: 'amber',
+      value: k => qty(k.low_stock_alerts_count), detail: 'At or below reorder point' },
+  ],
+  ODM: [
+    { label: 'Awaiting ODM Review (Pending ODM)', icon: ClipboardCheck, tone: 'sky',
+      value: k => qty(k.pending_odm_total), detail: 'Requests in the approval queue' },
+    { label: 'Returned / Rejected', icon: RotateCcw, tone: 'amber',
+      value: k => `${qty(k.returned_total)} / ${qty(k.rejected_total)}`, detail: 'Site purchase requests' },
+    { label: 'Urgent Requests', icon: AlarmClock, tone: 'amber',
+      value: k => qty(k.urgent_prs_total), detail: 'Active urgent PRs at this site' },
+    { label: 'Site Low-Stock Alerts', icon: PackageMinus,
+      value: k => qty(k.low_stock_alerts_count), detail: 'At or below reorder point' },
+  ],
+  PROCUREMENT_SPEC: purchasing, STRATEGIC_LEAD: purchasing,
+  GR_CREATOR: warehouse, STOCKROOM: warehouse,
+  DCT: accounts, FINANCE: accounts,
+  ADMIN: [
+    { label: 'Active PRs', icon: ClipboardList, tone: 'sky', value: k => qty(k.active_prs_count),
+      detail: k => countLabel(k.urgent_prs_total, 'urgent request') },
+    { label: 'Active Purchase Orders', icon: ShoppingCart, value: k => qty(k.active_pos_count),
+      detail: k => `${qty(k.dispatched_pos_count)} dispatched or partially received` },
+    { label: 'Posted Digital GRs', icon: PackageCheck, value: k => qty(k.posted_grs_count),
+      detail: k => `${qty(k.posted_grs_awaiting_invoice)} awaiting invoice` },
+    { label: 'Total Billed Value (PHP ₱)', icon: Wallet, tone: 'sky', value: k => money(k.total_billed_php, 'PHP'),
+      detail: k => countLabel(k.variance_invoices_count, 'disputed invoice') },
+  ],
+};
+
+const pipeline = [
+  ['Requisition', 'active_prs_count', 'Active PRs'],
+  ['ODM', 'pending_odm_total', 'Pending review'],
+  ['Purchasing', 'open_rfqs_count', 'Open RFQs'],
+  ['GR', 'pending_grs_count', 'Inspections due'],
+  ['3-Way Match', 'unmatched_or_unpaid_invoices_count', 'Unmatched or unpaid'],
+  ['Inventory', 'low_stock_alerts_count', 'Low-stock alerts'],
+] as const;
+
+function Pipeline({ counts, site }: { counts?: Counts; site: string }) {
+  return <section className="panel p-5" aria-labelledby="pipeline-heading">
+    <div className="flex items-center gap-2">
+      <h2 className="font-bold" id="pipeline-heading">End-to-End Workflow</h2><span className="tag">{site}</span>
+    </div>
+    <ol className="mt-4 grid gap-2 sm:grid-cols-3 xl:grid-cols-6">
+      {pipeline.map(([stage, key, label], index) =>
+        <li key={key} className="relative rounded-lg bg-emerald-50/70 px-3 py-3">
+          <div className="text-xs font-semibold text-emerald-900">{stage}</div>
+          <strong className="block text-xl tabular-nums">{qty(counts?.[key])}</strong>
+          <div className="text-xs text-slate-600">{label}</div>
+          {index < pipeline.length - 1 && <ArrowRight size={20} aria-hidden="true"
+            className="absolute top-1/2 -right-3.5 z-10 hidden -translate-y-1/2 rounded-full bg-white p-0.5 text-emerald-700 xl:block" />}
+        </li>)}
+    </ol>
+  </section>;
+}
+
+function RecentActivities({ events, failed }: { events?: Activity[]; failed: boolean }) {
+  return <Panel title="Recent Activities" blurb="Your latest 4 workflow actions"
+    className="dashboard-activity overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm max-sm:[&_.panel-head]:flex-col"
+    action={<button type="button" className="text-btn inline-flex items-center gap-1"
+      onClick={() => navigateWorkspace({ tab: 'history' })}>View all in History <ArrowRight size={15} /></button>}>
+    {events?.length ? <Table headings={['Reference / Entity', 'Action / Event', 'Status', 'Timestamp']}>
+      {events.slice(0, 4).map((entry) => <tr key={entry.event_id}>
+        <td className="mono max-w-52 wrap-anywhere font-semibold">{entry.document_number}</td>
+        <td>{entry.action_label}<small className="block text-slate-500">{entry.entity_type.replaceAll('_', ' ')}</small></td>
+        <td>{entry.to_status ? <Status value={entry.to_status} /> : '—'}</td>
+        <td><time className="whitespace-nowrap tabular-nums" dateTime={entry.created_at}>{formatAuditTimestamp(entry.created_at)}</time></td>
+      </tr>)}
+    </Table> : events ? <div className="grid justify-items-center gap-2 px-4 py-9 text-center text-sm text-slate-600">
+      <History size={22} className="text-slate-400" />No recent activities recorded for your account yet.
+    </div> : <Empty>{failed ? 'Recent activities unavailable.' : 'Loading recent activities…'}</Empty>}
+  </Panel>;
+}
+
+export default function Dashboard(props: ViewProps) {
+  const { site, user } = props;
+  const { data, error } = useSummary(props);
+  const counts = data?.kpis;
+  return <div className="section-stack min-w-0">
+    <header className="flex flex-wrap items-center justify-between gap-4">
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Welcome, {user.full_name}</h1>
+        <div className="mt-2 flex flex-wrap items-center gap-3">
+          <span className="rounded-md bg-emerald-100 px-2 py-1 text-xs font-semibold text-emerald-900">{roleLabels[user.role]}</span>
+          <span className="inline-flex items-center gap-1 text-xs font-medium text-slate-600"><MapPin size={14} />{site.site_code}</span>
         </div>
-      </section>
-      <AuditSnapshot events={data?.recent_activity} />
-    </>}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {ROLE_NAV_CONFIG[user.role].shortcuts.map(({ label, target }, index) =>
+          <button type="button" key={label} className={index ? 'btn secondary' : 'btn primary'}
+            onClick={() => navigateWorkspace(target)}>{label} <ArrowRight size={15} /></button>)}
+      </div>
+    </header>
+    {error && <div className="notice danger" role="alert">Dashboard update failed. {error}</div>}
+    <section className="stats-grid" aria-label="Dashboard summary" aria-busy={!counts && !error}>
+      {metrics[user.role].map(({ label, icon: Icon, value, detail, tone }) =>
+        <div key={label} className="panel flex flex-col gap-2 p-4">
+          <div className="flex items-center justify-between gap-2 text-sm font-semibold leading-snug text-slate-700">
+            {label}
+            <span className={`stat-icon stat-${tone ?? 'green'}`}><Icon size={18} /></span>
+          </div>
+          <strong className="mt-auto text-2xl font-bold tracking-tight wrap-anywhere tabular-nums">{counts ? value(counts) : '—'}</strong>
+          <span className="text-xs text-slate-600">{typeof detail === 'string' ? detail : counts && detail(counts)}</span>
+        </div>)}
+    </section>
+    {user.role === 'ADMIN' && <Pipeline counts={counts} site={site.site_code} />}
+    <RecentActivities events={data?.recent_activities} failed={Boolean(error)} />
   </div>;
 }

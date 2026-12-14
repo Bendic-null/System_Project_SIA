@@ -2,6 +2,7 @@ import type { WorkspaceTableConfig } from '../hooks/useAsyncWorkspaceTable';
 import type { WorkspaceTableId } from '../hooks/workspaceLocation';
 
 export const tables = {
+  users: { id: 'users', path: '/admin/users', statuses: [], sorts: [], filters: ['role_filter'] },
   requests: {
     id: 'requests', path: '/purchase-requests',
     statuses: ['DRAFT', 'PENDING_ODM', 'PENDING_PURCHASING', 'APPROVED', 'RETURNED', 'REJECTED', 'CONVERTED_TO_ISSUE', 'LINKED_DUPLICATE'],

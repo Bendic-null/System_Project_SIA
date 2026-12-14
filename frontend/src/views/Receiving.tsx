@@ -1,12 +1,12 @@
+import { DocumentLink } from '../components/DocumentLink';
 import { useCallback, useState } from 'react';
 import { ArrowRight, CheckCircle2, FileCheck2, LockKeyhole, X } from 'lucide-react';
 import { z } from 'zod';
 import { ComplianceUpload, useComplianceUploads } from '../components/ComplianceUpload';
 import { ConfirmButton, Disclosure, Empty, Feedback, Field, Panel, Table, formData, money, qty, shortDate, useFormValidation, value } from '../components/ui';
 import type { ViewProps } from '../components/ui';
-import WorkspaceTabs from '../components/WorkspaceTabs';
 import { WorkspaceQueue } from '../components/WorkspacePaginationBar';
-import { navigateReceivingTab, receivingTabOf, useWorkspaceLocation } from '../hooks/workspaceLocation';
+import { receivingTabOf, useWorkspaceLocation } from '../hooks/workspaceLocation';
 import { useAsyncWorkspaceTable } from '../hooks/useAsyncWorkspaceTable';
 import { useAction, useWorkflowGuard } from '../hooks/useWorkflowGuard';
 import { useWorkspaceResource } from '../hooks/useWorkspace';
@@ -250,7 +250,7 @@ function GoodsReceipts(props: ViewProps) {
               <td>{line.batch_lot_no ?? '—'}</td><td>{line.bin_location ?? '—'}</td>
               <td>{line.expiry_date ? shortDate(line.expiry_date) : 'N/A'}</td>
               <td>{line.coa_doc_url && documentUrl.safeParse(line.coa_doc_url).success
-                ? <a href={line.coa_doc_url} target="_blank" rel="noreferrer">View COA</a> : '—'}</td>
+                ? <DocumentLink href={line.coa_doc_url}>View COA</DocumentLink> : '—'}</td>
             </tr>)}</Table>
           : <p>Expected delivery {shortDate(receipt.expected_delivery_date)}.</p>}
         </Disclosure>)}</div>
@@ -283,13 +283,7 @@ function SupplierInvoices(props: ViewProps) {
   </div>;
 }
 
-const receivingTabs = [
-  { id: 'grs', label: 'Goods Receipts', view: GoodsReceipts },
-  { id: 'invoices', label: 'Supplier Invoices', view: SupplierInvoices },
-] as const;
-
 export default function Receiving(props: ViewProps) {
   const active = receivingTabOf(new URLSearchParams(useWorkspaceLocation()));
-  return <WorkspaceTabs department="receiving" label="Receiving views" tabs={receivingTabs}
-    active={active} onSelect={navigateReceivingTab} viewProps={props} />;
+  return active === 'invoices' ? <SupplierInvoices {...props} /> : <GoodsReceipts {...props} />;
 }

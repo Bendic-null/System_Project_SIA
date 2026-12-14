@@ -1,3 +1,4 @@
+import { DocumentLink } from '../components/DocumentLink';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { z } from 'zod';
@@ -266,7 +267,7 @@ function IssueQueue(props: ViewProps) {
           </tr>)}</Table>
           {issue.issue_disputes.map((dispute) => <div key={dispute.dispute_id} className="notice warning">
             <span>{display(dispute.dispute_type)} · {qty(dispute.discrepancy_qty)} affected</span><Status value={dispute.status} />
-            {/^https?:\/\//i.test(dispute.evidence_url) && <a href={dispute.evidence_url} rel="noreferrer" target="_blank">Evidence</a>}
+            {/^https?:\/\//i.test(dispute.evidence_url) && <DocumentLink href={dispute.evidence_url}>Evidence</DocumentLink>}
           </div>)}
           {canAct({ roles: ['STOCKROOM'], status: issue.status, statuses: ['READY_TO_PICK'] }) && <PickForm {...props} issue={issue} />}
           {canAct({ roles: ['REQUESTOR'], status: issue.status, statuses: ['ISSUED_PENDING_ACK', 'DISPUTED'], owner: issue.requestor_id }) &&

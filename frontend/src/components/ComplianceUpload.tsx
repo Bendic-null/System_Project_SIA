@@ -1,3 +1,4 @@
+import { DocumentLink } from './DocumentLink';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { FileCheck2, Upload, X } from 'lucide-react';
 import { ApiError, type ApiClient } from '../api/client';
@@ -116,12 +117,11 @@ export function ComplianceUpload({ api, label, name, value, error, disabled, onC
     {linkedDocument ? <div className="flex min-w-0 items-center gap-2 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1.5 text-xs text-emerald-900">
       <FileCheck2 size={16} className="shrink-0" aria-hidden="true" />
       <span className="min-w-0 flex-1 truncate font-medium" title={linkedDocument.filename}>{linkedDocument.filename}</span>
-      <a className="font-semibold underline" href={linkedDocument.url} target="_blank" rel="noreferrer"
-        aria-label={`Preview ${linkedDocument.filename}`}>Preview</a>
+      <DocumentLink href={linkedDocument.url}>Download</DocumentLink>
       <button type="button" aria-label="Remove uploaded document" disabled={busy} className="inline-flex p-1 hover:bg-emerald-100"
         onClick={() => { changeUrl(''); setUploaded(undefined); setUploadError(''); }}><X size={15} aria-hidden="true" /></button>
-    </div> : url && documentUrl.safeParse(url).success && <a className="w-fit text-xs font-medium underline"
-      href={url} target="_blank" rel="noreferrer">View linked document</a>}
+    </div> : url && documentUrl.safeParse(url).success && <DocumentLink className="w-fit text-xs font-medium underline"
+      href={url}>View linked document</DocumentLink>}
     <details className="text-xs text-slate-700">
       <summary className="w-fit cursor-pointer font-medium">Use a URL instead</summary>
       <div className="mt-2">

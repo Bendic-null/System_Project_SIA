@@ -4,10 +4,9 @@ import { z } from 'zod';
 import { ApiError } from '../api/client';
 import { DecisionForm, Disclosure, Empty, Feedback, Field, Panel, Table, formData, money, qty, shortDate, useFormValidation, value } from '../components/ui';
 import type { ViewProps } from '../components/ui';
-import WorkspaceTabs from '../components/WorkspaceTabs';
 import { WorkspaceQueue } from '../components/WorkspacePaginationBar';
 import { useAsyncWorkspaceTable } from '../hooks/useAsyncWorkspaceTable';
-import { navigatePurchasingTab, purchasingTabOf, useWorkspaceLocation } from '../hooks/workspaceLocation';
+import { purchasingTabOf, useWorkspaceLocation } from '../hooks/workspaceLocation';
 import { useAction, useWorkflowGuard } from '../hooks/useWorkflowGuard';
 import { useWorkspaceResource } from '../hooks/useWorkspace';
 import type { PO, PR, PRLine, RFQ, SupplierRequirements } from '../types/workflow';
@@ -398,17 +397,11 @@ function RfqWorkspace(props: ViewProps) {
   </div>;
 }
 
-const purchasingTabs = [
-  { id: 'urgent', label: 'Urgent Requests for Purchasing Approval', short: 'Urgent', view: UrgentRequests },
-  { id: 'rfqs', label: 'Create RFQ & Requests for Quotation', short: 'RFQs', view: RfqWorkspace },
-  { id: 'pos', label: 'Purchase Orders', short: 'Orders', view: PurchaseOrders },
-] as const;
-
 export default function Purchasing(props: ViewProps) {
   const active = purchasingTabOf(new URLSearchParams(useWorkspaceLocation()));
   const { canView } = useWorkflowGuard(props.user);
-  const tabs = purchasingTabs.filter(({ id }) => canView('purchasing', id));
-  if (tabs.length === 1 && tabs[0].id === 'pos') return <PurchaseOrders {...props} />;
-  return <WorkspaceTabs department="purchasing" label="Purchasing views" tabs={tabs}
-    active={active} onSelect={navigatePurchasingTab} viewProps={props} />;
+  if (!canView('purchasing', active)) return null;
+  if (active === 'urgent') return <UrgentRequests {...props} />;
+  if (active === 'pos') return <PurchaseOrders {...props} />;
+  return <RfqWorkspace {...props} />;
 }

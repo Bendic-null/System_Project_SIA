@@ -2,7 +2,9 @@ import { useSyncExternalStore } from 'react';
 
 const navigationEvent = 'sai:workspace-location';
 const departmentTables = {
-  overview: [],
+  dashboard: [],
+  profile: [],
+  users: ['users'],
   requisition: ['requests'],
   purchasing: ['rfqs', 'orders', 'urgentRequests'],
   receiving: ['receipts', 'invoices'],
@@ -87,14 +89,13 @@ function push(params: URLSearchParams, replace = false) {
   window.dispatchEvent(new Event(navigationEvent));
 }
 
-export function navigateWorkspace(route: WorkspaceRoute | null, replace = false) {
+export function navigateWorkspace(route: WorkspaceRoute, replace = false) {
   const params = new URLSearchParams(window.location.search);
   clearTableParams(params);
   params.delete('view');
-  params.delete('tab');
-  if (route) params.set('tab', route.tab);
-  if (route?.subtab) params.set('subtab', route.subtab);
-  if (route?.status) params.set('status', route.status);
+  params.set('tab', route.tab);
+  if (route.subtab) params.set('subtab', route.subtab);
+  if (route.status) params.set('status', route.status);
   push(params, replace);
 }
 
@@ -113,32 +114,12 @@ function setSite(params: URLSearchParams, site: string) {
   }
 }
 
-export function navigateSite(site: string) {
-  const params = new URLSearchParams(window.location.search);
-  setSite(params, site);
-  push(params);
-}
-
 export function navigateInventoryTab(tab: InventoryTab, siteId?: string) {
   const params = new URLSearchParams(window.location.search);
   if (departmentOf(params) !== 'inventory') clearTableParams(params);
   params.set('tab', 'inventory');
   if (siteId && params.get('site_id') !== siteId) setSite(params, siteId);
   writeTableQuery(params, tab, tableQuery(params, tab));
-  push(params);
-}
-
-export function navigatePurchasingTab(tab: PurchasingTab) {
-  navigateTable(purchasingTables[tab]);
-}
-
-export function navigateReceivingTab(tab: ReceivingTab) {
-  navigateTable(receivingTables[tab]);
-}
-
-function navigateTable(table: WorkspaceTableId) {
-  const params = new URLSearchParams(window.location.search);
-  writeTableQuery(params, table, tableQuery(params, table));
   push(params);
 }
 
