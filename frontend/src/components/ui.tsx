@@ -54,7 +54,7 @@ export function Panel({ title, blurb, action, children, className }: {
 }
 
 export function Field({ label, error, children, hint, className }: {
-  label: string; error?: string; children: ReactNode; hint?: string; className?: string;
+  label: string; error?: string; children: ReactNode; hint?: ReactNode; className?: string;
 }) {
   const id = useId();
   const hintId = id + '-hint';
@@ -84,11 +84,13 @@ export function Feedback({ action }: { action: Action }) {
     {action.success && <div className="notice good" role="status"><CheckCircle2 size={17} />{action.success}</div>}</>;
 }
 
-export function Disclosure({ title, subtitle, state, children, open }: {
-  title: string; subtitle: string; state: string; children: ReactNode; open?: boolean;
+export function Disclosure({ title, subtitle, state, children, open, onToggle }: {
+  title: string; subtitle: ReactNode; state: string; children: ReactNode; open?: boolean; onToggle?: () => void;
 }) {
   return <details className="record" open={open}>
-    <summary><ChevronRight className="record-caret" size={17} /><span><strong>{title}</strong><small>{subtitle}</small></span><Status value={state} /></summary>
+    <summary onClick={onToggle && ((event) => { event.preventDefault(); onToggle(); })}>
+      <ChevronRight className="record-caret" size={17} /><span><strong>{title}</strong><small>{subtitle}</small></span><Status value={state} />
+    </summary>
     <div className="record-body">{children}</div>
   </details>;
 }
@@ -97,7 +99,9 @@ export function Table({ headings, children }: { headings: string[]; children: Re
   return <div className="table-wrap"><table><thead><tr>{headings.map((heading, index) => <th scope="col" key={index}>{heading}</th>)}</tr></thead><tbody>{children}</tbody></table></div>;
 }
 
-export function DecisionForm({ action, endpoint, approveLabel = 'Approve' }: { action: Action; endpoint: string; approveLabel?: string }) {
+export function DecisionForm({ action, endpoint, approveLabel = 'Approve', returnLabel = 'Return' }: {
+  action: Action; endpoint: string; approveLabel?: string; returnLabel?: string;
+}) {
   const { errors, validate } = useFormValidation();
   return <form className="form-stack" noValidate onSubmit={(event) => {
     const button = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
@@ -111,7 +115,7 @@ export function DecisionForm({ action, endpoint, approveLabel = 'Approve' }: { a
     </Field>
     <div className="actions">
       <button className="btn primary" type="submit" value="APPROVE" disabled={action.busy}>{approveLabel}</button>
-      <button className="btn secondary" type="submit" value="RETURN" disabled={action.busy}>Return</button>
+      <button className="btn secondary" type="submit" value="RETURN" disabled={action.busy}>{returnLabel}</button>
       <button className="btn secondary destructive" type="submit" value="REJECT" disabled={action.busy}>Reject</button>
     </div>
   </form>;

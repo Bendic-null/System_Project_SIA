@@ -34,7 +34,6 @@ def ensure_cost_center_materials():
             FROM (VALUES
                 ('20000000-0000-4000-8000-000000000002', '40000000-0000-4000-8000-000000000001'),
                 ('20000000-0000-4000-8000-000000000002', '40000000-0000-4000-8000-000000000002'),
-                ('20000000-0000-4000-8000-000000000001', '40000000-0000-4000-8000-000000000001'),
                 ('20000000-0000-4000-8000-000000000001', '40000000-0000-4000-8000-000000000003'),
                 ('20000000-0000-4000-8000-000000000001', '40000000-0000-4000-8000-000000000004'),
                 ('20000000-0000-4000-8000-000000000003', '40000000-0000-4000-8000-000000000003'),
@@ -65,8 +64,6 @@ def ensure_requisition_and_supplier_schema():
                 ALTER TABLE pr_lines ADD COLUMN IF NOT EXISTS
                     cost_center_id UUID REFERENCES cost_centers(cost_center_id)
             """))
-        if connection.scalar(text("SELECT to_regclass('supplier_materials')")) is not None:
-            return
         connection.execute(text("""
             CREATE TABLE IF NOT EXISTS supplier_materials (
                 supplier_id UUID NOT NULL REFERENCES suppliers(supplier_id) ON DELETE CASCADE,
@@ -74,15 +71,34 @@ def ensure_requisition_and_supplier_schema():
                 PRIMARY KEY (supplier_id, material_id)
             )
         """))
-        connection.execute(text("""
-            INSERT INTO supplier_materials (supplier_id, material_id)
-            SELECT s.supplier_id, c.material_id
-            FROM (VALUES ('SUP-CEB-01', 'MAT-FOOD-001'), ('SUP-CEB-02', 'MAT-CHEM-002'),
-                         ('SUP-CEB-03', 'MAT-PKG-003'), ('SUP-CEB-03', 'MAT-MRO-004')) seed(supplier_code, item_code)
-            JOIN suppliers s USING (supplier_code)
-            JOIN catalog_items c USING (item_code)
-            ON CONFLICT DO NOTHING
-        """))
+        seed_sample_suppliers(connection)
+
+
+def seed_sample_suppliers(connection):
+    # Match by business code so existing installations keep their IDs and approval decisions.
+    connection.execute(text("""
+        INSERT INTO suppliers (supplier_id, supplier_code, name, contact_email, payment_terms, is_approved_vendor, is_active)
+        VALUES
+          ('50000000-0000-4000-8000-000000000001', 'SUP-CEB-01', 'Visayas Food Ingredients Corp.', 'sales@visayasfood.sai.local', 'NET_30', TRUE, TRUE),
+          ('50000000-0000-4000-8000-000000000002', 'SUP-CEB-02', 'Mactan Industrial Chemicals Inc.', 'orders@mactanchem.sai.local', 'NET_30', TRUE, TRUE),
+          ('50000000-0000-4000-8000-000000000003', 'SUP-CEB-03', 'Queen City Packaging Solutions', 'quotes@qcpackaging.sai.local', 'NET_15', TRUE, TRUE),
+          ('50000000-0000-4000-8000-000000000004', 'SUP-CEB-04', 'Cebu BioSafe & Hygiene Supply Co.', 'sales@cebubiosafe.sai.local', 'NET_30', TRUE, TRUE),
+          ('50000000-0000-4000-8000-000000000005', 'SUP-CEB-05', 'Pacific PureLab & Food Grade Solutions', 'quotes@pacificpurelab.sai.local', 'NET_30', TRUE, TRUE),
+          ('50000000-0000-4000-8000-000000000006', 'SUP-CEB-06', 'Lapu-Lapu Industrial & MRO Trading', 'orders@lapulapumro.sai.local', 'NET_30', TRUE, TRUE),
+          ('50000000-0000-4000-8000-000000000007', 'SUP-CEB-07', 'Central Visayas Corrugated & Mill Supply', 'sales@cvcorrugated.sai.local', 'NET_15', TRUE, TRUE),
+          ('50000000-0000-4000-8000-000000000008', 'SUP-CEB-08', 'Metro Cebu Sanitary Fittings & Packaging', 'quotes@metrocebufittings.sai.local', 'NET_30', TRUE, TRUE)
+        ON CONFLICT DO NOTHING
+    """))
+    connection.execute(text("""
+        INSERT INTO supplier_materials (supplier_id, material_id)
+        SELECT s.supplier_id, c.material_id
+        FROM suppliers s CROSS JOIN catalog_items c
+        WHERE (s.supplier_code IN ('SUP-CEB-01', 'SUP-CEB-02', 'SUP-CEB-04', 'SUP-CEB-05')
+               AND c.item_code IN ('MAT-FOOD-001', 'MAT-CHEM-002'))
+           OR (s.supplier_code IN ('SUP-CEB-03', 'SUP-CEB-06', 'SUP-CEB-07', 'SUP-CEB-08')
+               AND c.item_code IN ('MAT-PKG-003', 'MAT-MRO-004'))
+        ON CONFLICT DO NOTHING
+    """))
 
 
 def ensure_order_lifecycle_timestamps():

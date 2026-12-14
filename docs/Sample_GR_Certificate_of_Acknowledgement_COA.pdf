@@ -1,0 +1,375 @@
+%PDF-1.4
+%“Œ‹ž ReportLab Generated PDF document (opensource)
+1 0 obj
+<<
+/F1 2 0 R /F2 3 0 R
+>>
+endobj
+2 0 obj
+<<
+/BaseFont /Helvetica /Encoding /WinAnsiEncoding /Name /F1 /Subtype /Type1 /Type /Font
+>>
+endobj
+3 0 obj
+<<
+/BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding /Name /F2 /Subtype /Type1 /Type /Font
+>>
+endobj
+4 0 obj
+<<
+/Contents 8 0 R /MediaBox [ 0 0 612 792 ] /Parent 7 0 R /Resources <<
+/Font 1 0 R /ProcSet [ /PDF /Text /ImageB /ImageC /ImageI ]
+>> /Rotate 0 /Trans <<
+
+>> 
+  /Type /Page
+>>
+endobj
+5 0 obj
+<<
+/PageMode /UseNone /Pages 7 0 R /Type /Catalog
+>>
+endobj
+6 0 obj
+<<
+/Author (SAI Procurement, Receiving & Inventory System) /CreationDate (D:20261214142209+08'00') /Creator (anonymous) /Keywords () /ModDate (D:20261214142209+08'00') /Producer (ReportLab PDF Library - \(opensource\)) 
+  /Subject (unspecified) /Title (Sample GR Certificate of Acknowledgement & Quality Compliance \(COA\)) /Trapped /False
+>>
+endobj
+7 0 obj
+<<
+/Count 1 /Kids [ 4 0 R ] /Type /Pages
+>>
+endobj
+8 0 obj
+<<
+/Length 10133
+>>
+stream
+1 0 0 1 0 0 cm  BT /F1 12 Tf 14.4 TL ET
+.070588 .239216 .419608 rg
+.7 w
+n 40 718 532 49 re f*
+1 1 1 rg
+BT /F2 12.69949 Tf 15.23939 TL ET
+BT 1 0 0 1 52 746 Tm (CERTIFICATE OF ACKNOWLEDGEMENT & QUALITY COMPLIANCE \(COA\)) Tj T* ET
+1 1 1 rg
+BT /F1 8.5 Tf 10.2 TL ET
+BT 1 0 0 1 52 730 Tm (SAI Procurement, Receiving & Inventory System  |  Inbound Delivery & Shelf-Life Verification) Tj T* ET
+.901961 .941176 .984314 rg
+.7 w
+n 511 741 49 15 re f*
+.070588 .239216 .419608 rg
+BT /F2 8 Tf 9.6 TL ET
+BT 1 0 0 1 518 745 Tm (SAMPLE) Tj T* ET
+.94902 .968627 .988235 rg
+.7 w
+.796078 .85098 .901961 RG
+n 40 604 532 106 re B*
+.796078 .85098 .901961 RG
+.65 w
+n 292 612 m 292 702 l S
+.062745 .094118 .156863 rg
+BT /F2 8.6 Tf 10.32 TL ET
+BT 1 0 0 1 51 693 Tm (Certificate ID:) Tj T* ET
+.062745 .094118 .156863 rg
+BT /F1 8.6 Tf 10.32 TL ET
+BT 1 0 0 1 126 693 Tm (COA-2026-00701-CEB) Tj T* ET
+.062745 .094118 .156863 rg
+BT /F2 8.6 Tf 10.32 TL ET
+BT 1 0 0 1 51 674 Tm (Purchase Order:) Tj T* ET
+.062745 .094118 .156863 rg
+BT /F1 8.6 Tf 10.32 TL ET
+BT 1 0 0 1 126 674 Tm (PO-2026-00701) Tj T* ET
+.062745 .094118 .156863 rg
+BT /F2 8.6 Tf 10.32 TL ET
+BT 1 0 0 1 51 655 Tm (Date & Time:) Tj T* ET
+.062745 .094118 .156863 rg
+BT /F1 8.6 Tf 10.32 TL ET
+BT 1 0 0 1 126 655 Tm (14/12/2026 02:19 PM) Tj T* ET
+.062745 .094118 .156863 rg
+BT /F2 8.6 Tf 10.32 TL ET
+BT 1 0 0 1 51 636 Tm (Supplier Name:) Tj T* ET
+.062745 .094118 .156863 rg
+BT /F1 8.6 Tf 10.32 TL ET
+BT 1 0 0 1 126 636 Tm (Mactan Industrial Chemicals Inc.) Tj T* ET
+.062745 .094118 .156863 rg
+BT /F2 8.6 Tf 10.32 TL ET
+BT 1 0 0 1 51 617 Tm (Delivery Status:) Tj T* ET
+.062745 .094118 .156863 rg
+BT /F1 8.6 Tf 10.32 TL ET
+BT 1 0 0 1 126 617 Tm (Inspected & Accepted into Site Inventory) Tj T* ET
+.062745 .094118 .156863 rg
+BT /F2 8.6 Tf 10.32 TL ET
+BT 1 0 0 1 302 693 Tm (Receiving Site:) Tj T* ET
+.062745 .094118 .156863 rg
+BT /F1 8.6 Tf 10.32 TL ET
+BT 1 0 0 1 375 693 Tm (Cebu City Manufacturing Plant \(CEB-MAIN\)) Tj T* ET
+.062745 .094118 .156863 rg
+BT /F2 8.6 Tf 10.32 TL ET
+BT 1 0 0 1 302 674 Tm (Goods Receipt:) Tj T* ET
+.062745 .094118 .156863 rg
+BT /F1 8.6 Tf 10.32 TL ET
+BT 1 0 0 1 375 674 Tm (GR-2026-00701 \(SAP Sync: Phase 2 Hold\)) Tj T* ET
+.062745 .094118 .156863 rg
+BT /F2 8.6 Tf 10.32 TL ET
+BT 1 0 0 1 302 655 Tm (Cost Center:) Tj T* ET
+.062745 .094118 .156863 rg
+BT /F1 8.6 Tf 10.32 TL ET
+BT 1 0 0 1 375 655 Tm (CC-CEB-QA - Quality Assurance & Food Safety) Tj T* ET
+.062745 .094118 .156863 rg
+BT /F2 8.6 Tf 10.32 TL ET
+BT 1 0 0 1 302 636 Tm (Accreditation:) Tj T* ET
+.062745 .094118 .156863 rg
+BT /F1 8.6 Tf 10.32 TL ET
+BT 1 0 0 1 375 636 Tm (SUP-CEB-02 \(Approved QA / Chemical Vendor\)) Tj T* ET
+.062745 .094118 .156863 rg
+BT /F2 8.6 Tf 10.32 TL ET
+BT 1 0 0 1 302 617 Tm (Inspected By:) Tj T* ET
+.062745 .094118 .156863 rg
+BT /F1 8.6 Tf 10.32 TL ET
+BT 1 0 0 1 375 617 Tm (Jomar Bautista \(GR_CREATOR\)) Tj T* ET
+.070588 .239216 .419608 rg
+BT /F2 10 Tf 12 TL ET
+BT 1 0 0 1 40 581 Tm (1. RECEIVED LINE-ITEM & AUTO-GENERATED BATCH ALLOCATION) Tj T* ET
+.121569 .160784 .231373 rg
+.7 w
+n 40 551 532 22 re f*
+1 1 1 rg
+BT /F2 8 Tf 9.6 TL ET
+BT 1 0 0 1 47 559 Tm (SKU / Material Description) Tj T* ET
+1 1 1 rg
+BT /F2 8 Tf 9.6 TL ET
+BT 1 0 0 1 229 559 Tm (Ord / Recv) Tj T* ET
+1 1 1 rg
+BT /F2 8 Tf 9.6 TL ET
+BT 1 0 0 1 291 559 Tm (Auto Lot Number) Tj T* ET
+1 1 1 rg
+BT /F2 8 Tf 9.6 TL ET
+BT 1 0 0 1 383 559 Tm (Auto Bin Location) Tj T* ET
+1 1 1 rg
+BT /F2 8 Tf 9.6 TL ET
+BT 1 0 0 1 502 559 Tm (Auto Expiry) Tj T* ET
+1 1 1 rg
+.7 w
+.796078 .85098 .901961 RG
+n 40 504 532 47 re B*
+.070588 .239216 .419608 rg
+BT /F2 8.5 Tf 10.2 TL ET
+BT 1 0 0 1 47 537 Tm (MAT-CHEM-002) Tj T* ET
+.062745 .094118 .156863 rg
+BT /F2 8.4 Tf 10.08 TL ET
+BT 1 0 0 1 47 525 Tm (Peracetic Acid Sanitizer \(20L\)) Tj T* ET
+.27451 .34902 .439216 rg
+BT /F1 7.3 Tf 8.76 TL ET
+BT 1 0 0 1 47 512 Tm (Category: CHEMICAL_SANITATION | CC-CEB-QA) Tj T* ET
+.062745 .094118 .156863 rg
+BT /F1 8 Tf 9.6 TL ET
+BT 1 0 0 1 229 525 Tm (30 / 30 PAIL) Tj T* ET
+.062745 .094118 .156863 rg
+BT /F1 8 Tf 9.6 TL ET
+BT 1 0 0 1 291 525 Tm (LOT-20261214-8A2F) Tj T* ET
+.062745 .094118 .156863 rg
+BT /F1 8 Tf 9.6 TL ET
+BT 1 0 0 1 383 525 Tm (CEB-MAIN-CHEM-VAULT-01) Tj T* ET
+.062745 .094118 .156863 rg
+BT /F2 8.5 Tf 10.2 TL ET
+BT 1 0 0 1 502 531 Tm (12/02/2027) Tj T* ET
+.27451 .34902 .439216 rg
+BT /F1 7.1 Tf 8.52 TL ET
+BT 1 0 0 1 502 519 Tm (\(+60 Days Min\)) Tj T* ET
+.960784 .972549 .984314 rg
+.7 w
+.796078 .85098 .901961 RG
+n 40 457 532 47 re B*
+.070588 .239216 .419608 rg
+BT /F2 8.5 Tf 10.2 TL ET
+BT 1 0 0 1 47 490 Tm (MAT-FOOD-001) Tj T* ET
+.062745 .094118 .156863 rg
+BT /F2 8.4 Tf 10.08 TL ET
+BT 1 0 0 1 47 478 Tm (Ascorbic Acid Food Grade \(25kg\)) Tj T* ET
+.27451 .34902 .439216 rg
+BT /F1 7.3 Tf 8.76 TL ET
+BT 1 0 0 1 47 465 Tm (Category: RAW_INGREDIENT | CC-CEB-QA) Tj T* ET
+.062745 .094118 .156863 rg
+BT /F1 8 Tf 9.6 TL ET
+BT 1 0 0 1 229 478 Tm (15 / 15 DRUM) Tj T* ET
+.062745 .094118 .156863 rg
+BT /F1 8 Tf 9.6 TL ET
+BT 1 0 0 1 291 478 Tm (LOT-20261214-4C9E) Tj T* ET
+.062745 .094118 .156863 rg
+BT /F1 8 Tf 9.6 TL ET
+BT 1 0 0 1 383 478 Tm (CEB-MAIN-COLD-RACK-01) Tj T* ET
+.062745 .094118 .156863 rg
+BT /F2 8.5 Tf 10.2 TL ET
+BT 1 0 0 1 502 484 Tm (14/03/2027) Tj T* ET
+.27451 .34902 .439216 rg
+BT /F1 7.1 Tf 8.52 TL ET
+BT 1 0 0 1 502 472 Tm (\(+90 Days FEFO\)) Tj T* ET
+1 1 1 rg
+.7 w
+.796078 .85098 .901961 RG
+n 40 410 532 47 re B*
+.070588 .239216 .419608 rg
+BT /F2 8.5 Tf 10.2 TL ET
+BT 1 0 0 1 47 443 Tm (MAT-MRO-004) Tj T* ET
+.062745 .094118 .156863 rg
+BT /F2 8.4 Tf 10.08 TL ET
+BT 1 0 0 1 47 431 Tm (Sanitary Tri-Clamp Gasket 2-Inch) Tj T* ET
+.27451 .34902 .439216 rg
+BT /F1 7.3 Tf 8.76 TL ET
+BT 1 0 0 1 47 418 Tm (Category: MRO_SPARES | CC-CEB-PROD) Tj T* ET
+.062745 .094118 .156863 rg
+BT /F1 8 Tf 9.6 TL ET
+BT 1 0 0 1 229 431 Tm (50 / 50 PCS) Tj T* ET
+.062745 .094118 .156863 rg
+BT /F1 8 Tf 9.6 TL ET
+BT 1 0 0 1 291 431 Tm (LOT-20261214-1D7B) Tj T* ET
+.062745 .094118 .156863 rg
+BT /F1 8 Tf 9.6 TL ET
+BT 1 0 0 1 383 431 Tm (CEB-MAIN-MRO-BIN-01) Tj T* ET
+.062745 .094118 .156863 rg
+BT /F2 8.5 Tf 10.2 TL ET
+BT 1 0 0 1 502 437 Tm (N/A) Tj T* ET
+.27451 .34902 .439216 rg
+BT /F1 7.1 Tf 8.52 TL ET
+BT 1 0 0 1 502 425 Tm (\(Non-Consumable\)) Tj T* ET
+.796078 .85098 .901961 RG
+.65 w
+n 223 410 m 223 551 l S
+.796078 .85098 .901961 RG
+.65 w
+n 285 410 m 285 551 l S
+.796078 .85098 .901961 RG
+.65 w
+n 377 410 m 377 551 l S
+.796078 .85098 .901961 RG
+.65 w
+n 496 410 m 496 551 l S
+.070588 .239216 .419608 rg
+BT /F2 10 Tf 12 TL ET
+BT 1 0 0 1 40 387 Tm (2. QUALITY, PACKAGING & SHELF-LIFE COMPLIANCE CHECKLIST) Tj T* ET
+.94902 .980392 .960784 rg
+.7 w
+.721569 .858824 .768627 RG
+n 40 250 532 128 re B*
+.090196 .396078 .254902 rg
+BT /F2 8.3 Tf 9.96 TL ET
+BT 1 0 0 1 51 361 Tm ([PASS]) Tj T* ET
+.062745 .094118 .156863 rg
+BT /F2 8.4 Tf 10.08 TL ET
+BT 1 0 0 1 86 361 Tm (Packaging & Tamper-Seal Integrity:) Tj T* ET
+.062745 .094118 .156863 rg
+BT /F1 8.4 Tf 10.08 TL ET
+BT 1 0 0 1 251 361 Tm (All drums, pails, and cartons intact; zero leakage or transit damage.) Tj T* ET
+.090196 .396078 .254902 rg
+BT /F2 8.3 Tf 9.96 TL ET
+BT 1 0 0 1 51 342 Tm ([PASS]) Tj T* ET
+.062745 .094118 .156863 rg
+BT /F2 8.4 Tf 10.08 TL ET
+BT 1 0 0 1 86 342 Tm (Food Safety & SDS Verification:) Tj T* ET
+.062745 .094118 .156863 rg
+BT /F1 8.4 Tf 10.08 TL ET
+BT 1 0 0 1 251 342 Tm (Valid SDS/MSDS & food-grade batch documentation matched to PO.) Tj T* ET
+.090196 .396078 .254902 rg
+BT /F2 8.3 Tf 9.96 TL ET
+BT 1 0 0 1 51 323 Tm ([PASS]) Tj T* ET
+.062745 .094118 .156863 rg
+BT /F2 8.4 Tf 10.08 TL ET
+BT 1 0 0 1 86 323 Tm (Shelf-Life & FEFO Policy \(>= 60 Days\):) Tj T* ET
+.062745 .094118 .156863 rg
+BT /F1 8.4 Tf 10.08 TL ET
+BT 1 0 0 1 251 323 Tm (QA items verified >= 60 days shelf life; MRO spares marked N/A.) Tj T* ET
+.090196 .396078 .254902 rg
+BT /F2 8.3 Tf 9.96 TL ET
+BT 1 0 0 1 51 304 Tm ([PASS]) Tj T* ET
+.062745 .094118 .156863 rg
+BT /F2 8.4 Tf 10.08 TL ET
+BT 1 0 0 1 86 304 Tm (Quantity & PO Tolerance Check:) Tj T* ET
+.062745 .094118 .156863 rg
+BT /F1 8.4 Tf 10.08 TL ET
+BT 1 0 0 1 251 304 Tm (Received quantities within PO tolerance; 0 rejected units.) Tj T* ET
+.721569 .858824 .768627 RG
+.65 w
+n 52 292 m 560 292 l S
+.062745 .094118 .156863 rg
+BT /F2 8.5 Tf 10.2 TL ET
+BT 1 0 0 1 52 277 Tm (Acknowledgement Statement:) Tj T* ET
+.062745 .094118 .156863 rg
+BT /F1 8.4 Tf 10.08 TL ET
+BT 1 0 0 1 181 277 Tm (Goods listed above have been physically inspected, verified compliant, and accepted into) Tj T* ET
+.062745 .094118 .156863 rg
+BT /F1 8.4 Tf 10.08 TL ET
+BT 1 0 0 1 52 263 Tm (Cebu City Manufacturing Plant \(CEB-MAIN\) inventory with immutable digital Goods Receipt tracking.) Tj T* ET
+.070588 .239216 .419608 rg
+BT /F2 10 Tf 12 TL ET
+BT 1 0 0 1 40 225 Tm (3. FORMAL RECEIVING, QUALITY & SUPPLIER SIGN-OFF) Tj T* ET
+.498039 .54902 .619608 RG
+.65 w
+n 40 158 m 202 158 l S
+.062745 .094118 .156863 rg
+BT /F2 8.5 Tf 10.2 TL ET
+BT 1 0 0 1 40 143 Tm (Jomar Bautista) Tj T* ET
+.062745 .094118 .156863 rg
+BT /F1 7.5 Tf 9 TL ET
+BT 1 0 0 1 40 129 Tm (Receiving / Warehouse Officer \(GR_CREATOR\)) Tj T* ET
+.27451 .34902 .439216 rg
+BT /F1 7.5 Tf 9 TL ET
+BT 1 0 0 1 40 116 Tm (Date/Time: 14/12/2026 02:19 PM) Tj T* ET
+.498039 .54902 .619608 RG
+.65 w
+n 225 158 m 387 158 l S
+.062745 .094118 .156863 rg
+BT /F2 8.5 Tf 10.2 TL ET
+BT 1 0 0 1 225 143 Tm (Elena Navarro / QA Officer) Tj T* ET
+.062745 .094118 .156863 rg
+BT /F1 7.5 Tf 9 TL ET
+BT 1 0 0 1 225 129 Tm (QA & Food Safety Inspector \(CC-CEB-QA\)) Tj T* ET
+.27451 .34902 .439216 rg
+BT /F1 7.5 Tf 9 TL ET
+BT 1 0 0 1 225 116 Tm (Date/Time: 14/12/2026 02:19 PM) Tj T* ET
+.498039 .54902 .619608 RG
+.65 w
+n 410 158 m 572 158 l S
+.062745 .094118 .156863 rg
+BT /F2 8.5 Tf 10.2 TL ET
+BT 1 0 0 1 410 143 Tm (Authorized Courier / Representative) Tj T* ET
+.062745 .094118 .156863 rg
+BT /F1 7.5 Tf 9 TL ET
+BT 1 0 0 1 410 129 Tm (Mactan Industrial Chemicals \(SUP-CEB-02\)) Tj T* ET
+.27451 .34902 .439216 rg
+BT /F1 7.5 Tf 9 TL ET
+BT 1 0 0 1 410 116 Tm (Waybill Ref: WB-CEB-2026-9941) Tj T* ET
+.796078 .85098 .901961 RG
+.65 w
+n 40 68 m 572 68 l S
+.27451 .34902 .439216 rg
+BT /F1 7.5 Tf 9 TL ET
+BT 1 0 0 1 40 52 Tm (System-Generated Compliance Artifact | SAI System Phase 1 \(SAP Sync Deferred Phase 2\) | Audit Trail Enabled) Tj T* ET
+ 
+endstream
+endobj
+xref
+0 9
+0000000000 65535 f 
+0000000061 00000 n 
+0000000102 00000 n 
+0000000209 00000 n 
+0000000321 00000 n 
+0000000514 00000 n 
+0000000582 00000 n 
+0000000940 00000 n 
+0000000999 00000 n 
+trailer
+<<
+/ID 
+[<98a08b9847d3a55ffbdff2ce25bbc2fd><98a08b9847d3a55ffbdff2ce25bbc2fd>]
+% ReportLab generated PDF document -- digest (opensource)
+
+/Info 6 0 R
+/Root 5 0 R
+/Size 9
+>>
+startxref
+11184
+%%EOF

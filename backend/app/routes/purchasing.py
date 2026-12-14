@@ -9,9 +9,9 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.guard import get_current_user, require_roles_and_idempotency
+from app.core.guard import require_roles, require_roles_and_idempotency
 from app.core.pagination import PageQuery, WorkspacePage, order_line_search, paginate, purchase_line_search
-from app.core.workflow import (Currency, Document, NonBlank, digital_number, fail, one,
+from app.core.workflow import (REQUEST_SUPPLIER_REQUIREMENTS, Currency, Document, NonBlank, digital_number, fail, one,
                                record_audit, require_row, require_status, rows)
 
 router = APIRouter(prefix="/api/v1", tags=["2. Purchasing"])
@@ -70,13 +70,20 @@ def require_supplier_materials(db, rfq, supplier_id):
         SELECT material_id FROM supplier_materials WHERE supplier_id = :supplier FOR KEY SHARE
     """, supplier=supplier_id)
     missing = one(db, """
-        SELECT 1 FROM pr_lines
-        WHERE pr_id = :pr AND item_type = 'STANDARD'
-          AND (material_id IS NULL OR NOT (material_id = ANY(CAST(:supplied AS uuid[]))))
+        SELECT 1 FROM pr_lines l JOIN purchase_requests pr USING (pr_id)
+        WHERE pr.pr_id = :pr AND (
+            (l.item_type = 'STANDARD' AND
+                (l.material_id IS NULL OR NOT (l.material_id = ANY(CAST(:supplied AS uuid[])))))
+            OR NOT EXISTS (
+                SELECT 1 FROM cost_center_materials cm
+                WHERE cm.cost_center_id = COALESCE(l.cost_center_id, pr.cost_center_id)
+                  AND cm.material_id = ANY(CAST(:supplied AS uuid[]))
+            )
+        )
         LIMIT 1
     """, pr=rfq["pr_id"], supplied=[row["material_id"] for row in supplied])
     if missing:
-        fail(422, "SUPPLIER_MATERIAL_MISMATCH", "Selected supplier does not carry the requested material(s).")
+        fail(422, "SUPPLIER_MATERIAL_MISMATCH", "Supplier must cover all requested materials and cost centers.")
 
 
 def lock_po(db, po_id, auth):
@@ -98,13 +105,10 @@ def pending_receipt(db, po_id, assigned_user_id):
 
 
 @router.get("/rfqs")
-def list_rfqs(query: PageQuery = Depends(), user: dict = Depends(get_current_user),
+def list_rfqs(query: PageQuery = Depends(), user: dict = Depends(require_roles("PROCUREMENT_SPEC", "STRATEGIC_LEAD", "ADMIN")),
               db: Session = Depends(get_db)) -> WorkspacePage:
-    return paginate(db, query, user["tenant_id"], columns="""
-        r.*, pr.pr_number, pr.site_id,
-               ARRAY(SELECT DISTINCT l.material_id FROM pr_lines l
-                     WHERE l.pr_id = pr.pr_id AND l.item_type = 'STANDARD' AND l.material_id IS NOT NULL
-                     ORDER BY l.material_id) AS requested_material_ids,
+    return paginate(db, query, user["tenant_id"], columns=f"""
+        r.*, pr.pr_number, pr.site_id, {REQUEST_SUPPLIER_REQUIREMENTS},
                ARRAY(SELECT row_to_json(qt) FROM (
                    SELECT q.*, sp.name AS supplier_name FROM quotations q JOIN suppliers sp USING (supplier_id)
                    WHERE q.rfq_id = r.rfq_id ORDER BY q.submitted_at, q.quote_id
@@ -121,7 +125,8 @@ def list_rfqs(query: PageQuery = Depends(), user: dict = Depends(get_current_use
 
 
 @router.get("/purchase-orders")
-def list_purchase_orders(query: PageQuery = Depends(), user: dict = Depends(get_current_user),
+def list_purchase_orders(query: PageQuery = Depends(),
+                         user: dict = Depends(require_roles("PROCUREMENT_SPEC", "STRATEGIC_LEAD", "DCT", "FINANCE", "ADMIN")),
                          db: Session = Depends(get_db)) -> WorkspacePage:
     return paginate(db, query, user["tenant_id"], columns="""
         p.*, pr.pr_number, pr.site_id, sp.name AS supplier_name, q.lead_time_days,
@@ -136,7 +141,9 @@ def list_purchase_orders(query: PageQuery = Depends(), user: dict = Depends(get_
         sorts={"po_number": "p.po_number", "pr_number": "pr.pr_number", "supplier_name": "sp.name",
                "expected_delivery_date": "p.expected_delivery_date", "status": "p.status",
                "total_amount": "p.total_amount", "dispatched_at": "p.dispatched_at", "lead_time_days": "q.lead_time_days"},
-        default_order="p.po_number DESC", key="p.po_id")
+        default_order="p.po_number DESC", key="p.po_id",
+        scope="p.status IN ('DISPATCHED', 'PARTIALLY_RECEIVED', 'FULLY_RECEIVED', 'CLOSED')"
+              if user["role"] in ("DCT", "FINANCE") else "TRUE")
 
 
 @router.post("/rfqs", status_code=201)
@@ -195,6 +202,8 @@ def approve_waiver(rfq_id: UUID, payload: WaiverApproval,
                    db: Session = Depends(get_db)):
     rfq = lock_rfq(db, rfq_id, auth)
     require_status(rfq, "OPEN", "EVALUATION")
+    if rfq["specialist_id"] == auth["user"]["user_id"]:
+        fail(403, "SOD_VIOLATION", "The RFQ creator cannot approve its waiver.")
     if rfq["waiver_approved"]:
         fail(409, "WAIVER_ALREADY_APPROVED", "This RFQ already has an approved waiver.")
     db.execute(text("""

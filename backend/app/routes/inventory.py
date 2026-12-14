@@ -11,17 +11,15 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.guard import get_current_user, require_roles_and_idempotency
+from app.core.guard import require_roles, require_roles_and_idempotency
 from app.core.pagination import PageQuery, WorkspacePage, paginate
-from app.core.workflow import (MATERIAL_DEFAULT_CENTER, Document, NonBlank, digital_number, fail, one, record_audit,
-                               require_owner, require_row, require_status, rows, site_cost_center)
+from app.core.workflow import (LOW_STOCK, MATERIAL_DEFAULT_CENTER, NET_STOCK, Document, NonBlank, digital_number,
+                               fail, one, record_audit, require_owner, require_row, require_status, rows, site_cost_center)
 
 router = APIRouter(prefix="/api/v1", tags=["4. Inventory & replenishment"])
 Quantity = Annotated[Decimal, Field(gt=0, max_digits=12, decimal_places=3)]
 CALCULATION_PREFIX = "Replenishment calculation: "
-NET_STOCK = "COALESCE(b.physical_qty, 0) - COALESCE(b.reserved_qty, 0)"
-BALANCE_STATUS = f"""CASE WHEN ({NET_STOCK}) <= COALESCE(b.reorder_point, 0)
-                    THEN 'REORDER_POINT_REACHED' ELSE 'AVAILABLE' END"""
+BALANCE_STATUS = f"CASE WHEN {LOW_STOCK} THEN 'REORDER_POINT_REACHED' ELSE 'AVAILABLE' END"
 
 
 class IssueLine(BaseModel):
@@ -116,7 +114,8 @@ def find_requestor(db, supplied_id, tenant):
 
 
 @router.get("/inventory/balances")
-def list_balances(query: PageQuery = Depends(), user: dict = Depends(get_current_user),
+def list_balances(query: PageQuery = Depends(),
+                  user: dict = Depends(require_roles("REQUESTOR", "ODM", "GR_CREATOR", "STOCKROOM", "ADMIN")),
                   db: Session = Depends(get_db)) -> WorkspacePage:
     return paginate(db, query, user["tenant_id"], columns=f"""
         b.*, s.site_code, c.name AS material_name, c.item_code, c.uom, c.tracking_method,
@@ -136,7 +135,8 @@ def list_balances(query: PageQuery = Depends(), user: dict = Depends(get_current
 
 
 @router.get("/stock-issues")
-def list_issues(query: PageQuery = Depends(), user: dict = Depends(get_current_user),
+def list_issues(query: PageQuery = Depends(),
+                user: dict = Depends(require_roles("REQUESTOR", "GR_CREATOR", "STOCKROOM", "ADMIN")),
                 db: Session = Depends(get_db)) -> WorkspacePage:
     return paginate(db, query, user["tenant_id"], columns="""
         i.*, s.site_code, u.full_name AS requestor_name,
@@ -174,7 +174,8 @@ def list_issues(query: PageQuery = Depends(), user: dict = Depends(get_current_u
         )""",
         sorts={"mis_number": "i.mis_number", "requestor_name": "u.full_name", "issued_at": "i.issued_at",
                "acknowledged_at": "i.acknowledged_at", "status": "i.status"},
-        default_order="i.mis_number DESC", key="i.issue_id")
+        default_order="i.mis_number DESC", key="i.issue_id",
+        scope="i.requestor_id = :viewer" if user["role"] == "REQUESTOR" else "TRUE", viewer_id=user["user_id"])
 
 
 def unpack_calculation(row):
@@ -186,7 +187,8 @@ def unpack_calculation(row):
 
 
 @router.get("/replenishments")
-def list_replenishments(query: PageQuery = Depends(), user: dict = Depends(get_current_user),
+def list_replenishments(query: PageQuery = Depends(),
+                        user: dict = Depends(require_roles("ODM", "GR_CREATOR", "STOCKROOM", "ADMIN")),
                         db: Session = Depends(get_db)) -> WorkspacePage:
     result = paginate(db, query, user["tenant_id"], columns="""
         r.*, s.site_code, c.name AS material_name, c.uom, pr.pr_id, pr.pr_number

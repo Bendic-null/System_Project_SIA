@@ -288,7 +288,7 @@ function ReplenishmentDrafts(props: ViewProps) {
     </Panel>;
 }
 
-const inventoryTabs = [
+const allInventoryTabs = [
   { id: 'balances', label: 'Site stock balances' },
   { id: 'issues', label: 'Stock issue & MIS' },
   { id: 'replenishments', label: 'Replenishment drafts' },
@@ -296,7 +296,8 @@ const inventoryTabs = [
 
 export default function Inventory({ prefill, ...props }: ViewProps & { prefill?: IssuePrefill }) {
   const activeTab = inventoryTabOf(new URLSearchParams(useWorkspaceLocation()));
-  const { canAct } = useWorkflowGuard(props.user);
+  const { canAct, canView } = useWorkflowGuard(props.user);
+  const inventoryTabs = allInventoryTabs.filter(({ id }) => canView('inventory', id));
   const canRequest = canAct({ roles: ['REQUESTOR', 'STOCKROOM'] });
 
   function handleTabKey(event: KeyboardEvent<HTMLButtonElement>, index: number) {
@@ -318,17 +319,17 @@ export default function Inventory({ prefill, ...props }: ViewProps & { prefill?:
           activeTab === id ? 'border-sky-600 font-semibold text-sky-700' : 'border-transparent text-slate-600 hover:text-slate-900')}
         onClick={() => navigateInventoryTab(id)} onKeyDown={(event) => handleTabKey(event, index)}>{label}</button>)}
     </div>
-    <section role="tabpanel" id="inventory-panel-balances" aria-labelledby="inventory-tab-balances" hidden={activeTab !== 'balances'}>
+    {canView('inventory', 'balances') && <section role="tabpanel" id="inventory-panel-balances" aria-labelledby="inventory-tab-balances" hidden={activeTab !== 'balances'}>
       {activeTab === 'balances' && <StockBalances {...props} />}
-    </section>
-    <section role="tabpanel" id="inventory-panel-issues" aria-labelledby="inventory-tab-issues" hidden={activeTab !== 'issues'}>
+    </section>}
+    {canView('inventory', 'issues') && <section role="tabpanel" id="inventory-panel-issues" aria-labelledby="inventory-tab-issues" hidden={activeTab !== 'issues'}>
       <div className={cn('grid items-start gap-6', canRequest && 'xl:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)]')}>
         {canRequest && <IssueForm {...props} prefill={prefill} />}
         {activeTab === 'issues' && <IssueQueue {...props} />}
       </div>
-    </section>
-    <section role="tabpanel" id="inventory-panel-replenishments" aria-labelledby="inventory-tab-replenishments" hidden={activeTab !== 'replenishments'}>
+    </section>}
+    {canView('inventory', 'replenishments') && <section role="tabpanel" id="inventory-panel-replenishments" aria-labelledby="inventory-tab-replenishments" hidden={activeTab !== 'replenishments'}>
       {activeTab === 'replenishments' && <ReplenishmentDrafts {...props} />}
-    </section>
+    </section>}
   </div>;
 }

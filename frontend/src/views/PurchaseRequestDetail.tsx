@@ -403,7 +403,7 @@ export default function PurchaseRequestDetail({ ref, detail, row, api, user, sit
         {stockBlocked && stockIssueButton}
       </div>
     </form>}
-    {canDecide && <DecisionForm action={submission} endpoint={`/purchase-requests/${pr.pr_id}/decision`} />}
+    {canDecide && <DecisionForm action={submission} endpoint={`/purchase-requests/${pr.pr_id}/decision`} returnLabel="Return to Requestor" />}
     {!stockRedirect && <Feedback action={submission} />}
     {canResumeIssue && <div className="actions">{stockIssueButton}</div>}
     <Feedback action={conversion} />

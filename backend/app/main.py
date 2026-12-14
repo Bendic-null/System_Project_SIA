@@ -30,6 +30,7 @@ app.add_middleware(
 
 app.include_router(requisition.router)
 app.include_router(master_data.router)
+app.include_router(master_data.dashboard_router)
 app.include_router(purchasing.router)
 app.include_router(receiving.router)
 app.include_router(inventory.router)

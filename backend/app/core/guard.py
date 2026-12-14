@@ -28,14 +28,8 @@ def get_current_user(
         )
     return dict(user)
 
-def require_roles_and_idempotency(allowed_roles: List[str]):
-    def dependency(
-        request: Request,
-        idempotency_key: Optional[str] = Header(default=None),
-        user: dict = Depends(get_current_user),
-        db: Session = Depends(get_db)
-    ):
-        # 1. Role Check (Automatically blocks ADMIN from operational actions)
+def require_roles(*allowed_roles: str):
+    def check_role(user: dict = Depends(get_current_user)):
         if user["role"] not in allowed_roles:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -44,8 +38,18 @@ def require_roles_and_idempotency(allowed_roles: List[str]):
                     "message": f"Role {user['role']} is not permitted to perform this action."
                 }
             )
+        return user
+    return check_role
 
-        # 2. Idempotency-Key Check for mutating requests
+
+def require_roles_and_idempotency(allowed_roles: List[str]):
+    def dependency(
+        request: Request,
+        idempotency_key: Optional[str] = Header(default=None),
+        user: dict = Depends(require_roles(*allowed_roles)),
+        db: Session = Depends(get_db)
+    ):
+        # Check idempotency only after the caller is authorized.
         if request.method in ["POST", "PATCH", "PUT", "DELETE"]:
             if not idempotency_key:
                 raise HTTPException(

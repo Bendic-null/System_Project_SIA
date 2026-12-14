@@ -9,6 +9,50 @@ NonBlank = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)
 Document = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^https?://[^\s]+$")]
 Currency = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[A-Z]{3}$")]
 
+NET_STOCK = "COALESCE(b.physical_qty, 0) - COALESCE(b.reserved_qty, 0)"
+LOW_STOCK = f"({NET_STOCK}) <= COALESCE(b.reorder_point, 0)"
+
+# Variances can be corrected until a receipt has a matched or paid invoice.
+READY_FOR_INVOICE = """g.status = 'GR_POSTED' AND NOT EXISTS (
+    SELECT 1 FROM supplier_invoices billed
+    WHERE billed.gr_id = g.gr_id AND billed.match_status IN ('MATCHED', 'PAID')
+)"""
+
+# The urgency flag and submission audit record identify the review queue within the existing PR enum.
+PURCHASING_ROUTING_EVENT = """
+    a.entity_type = 'PR' AND a.from_status = 'DRAFT' AND a.to_status = 'PENDING_PURCHASING'
+"""
+PURCHASING_PENDING_SQL = f"""
+    pr.status = 'PENDING_ODM' AND pr.is_urgent IS TRUE AND EXISTS (
+        SELECT 1 FROM audit_events a WHERE a.entity_id = pr.pr_id AND {PURCHASING_ROUTING_EVENT}
+    ) AND NOT EXISTS (
+        SELECT 1 FROM audit_events a WHERE a.entity_id = pr.pr_id AND a.entity_type = 'PR'
+          AND a.from_status = 'RETURNED' AND a.to_status = 'PENDING_ODM'
+    )
+"""
+PR_STATUS_SQL = f"(CASE WHEN {PURCHASING_PENDING_SQL} THEN 'PENDING_PURCHASING' ELSE CAST(pr.status AS text) END)"
+
+
+def pr_scope(user):
+    if user["role"] == "REQUESTOR":
+        return "pr.requestor_id = :viewer"
+    if user["role"] == "ODM":
+        return f"({PR_STATUS_SQL} = 'PENDING_ODM' OR pr.odm_approver_id = :viewer)"
+    if user["role"] in ("PROCUREMENT_SPEC", "STRATEGIC_LEAD"):
+        return f"(pr.status = 'APPROVED' OR ({PURCHASING_PENDING_SQL}))"
+    return "TRUE" if user["role"] == "ADMIN" else "FALSE"
+
+
+# Both RFQ candidates and opened RFQs use the PR lines, including pre-line-center records.
+REQUEST_SUPPLIER_REQUIREMENTS = """
+    ARRAY(SELECT DISTINCT l.material_id FROM pr_lines l
+          WHERE l.pr_id = pr.pr_id AND l.item_type = 'STANDARD' AND l.material_id IS NOT NULL
+          ORDER BY l.material_id) AS requested_material_ids,
+    ARRAY(SELECT DISTINCT cc.code FROM pr_lines l
+          JOIN cost_centers cc ON cc.cost_center_id = COALESCE(l.cost_center_id, pr.cost_center_id)
+          WHERE l.pr_id = pr.pr_id ORDER BY cc.code) AS requested_cost_center_codes
+"""
+
 # A mapped QA center takes priority for food-safety items. Other ties use the cost center code.
 MATERIAL_DEFAULT_CENTER = """
     SELECT cc.cost_center_id, cc.code, cc.department_name

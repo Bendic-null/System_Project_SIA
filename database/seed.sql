@@ -66,19 +66,25 @@ ON CONFLICT (cost_center_id, material_id) DO NOTHING;
 
 INSERT INTO suppliers (supplier_id, supplier_code, name, contact_email, payment_terms, is_approved_vendor, is_active)
 VALUES
-  ('50000000-0000-4000-8000-000000000001', 'SUP-CEB-01', 'Visayas Food Ingredients Corp.',   'sales@visayasfood.sai.local', 'NET_30', TRUE, TRUE),
+  ('50000000-0000-4000-8000-000000000001', 'SUP-CEB-01', 'Visayas Food Ingredients Corp.', 'sales@visayasfood.sai.local', 'NET_30', TRUE, TRUE),
   ('50000000-0000-4000-8000-000000000002', 'SUP-CEB-02', 'Mactan Industrial Chemicals Inc.', 'orders@mactanchem.sai.local', 'NET_30', TRUE, TRUE),
-  ('50000000-0000-4000-8000-000000000003', 'SUP-CEB-03', 'Queen City Packaging Solutions',   'quotes@qcpackaging.sai.local','NET_15', TRUE, TRUE)
-ON CONFLICT (supplier_code) DO NOTHING;
+  ('50000000-0000-4000-8000-000000000003', 'SUP-CEB-03', 'Queen City Packaging Solutions', 'quotes@qcpackaging.sai.local', 'NET_15', TRUE, TRUE),
+  ('50000000-0000-4000-8000-000000000004', 'SUP-CEB-04', 'Cebu BioSafe & Hygiene Supply Co.', 'sales@cebubiosafe.sai.local', 'NET_30', TRUE, TRUE),
+  ('50000000-0000-4000-8000-000000000005', 'SUP-CEB-05', 'Pacific PureLab & Food Grade Solutions', 'quotes@pacificpurelab.sai.local', 'NET_30', TRUE, TRUE),
+  ('50000000-0000-4000-8000-000000000006', 'SUP-CEB-06', 'Lapu-Lapu Industrial & MRO Trading', 'orders@lapulapumro.sai.local', 'NET_30', TRUE, TRUE),
+  ('50000000-0000-4000-8000-000000000007', 'SUP-CEB-07', 'Central Visayas Corrugated & Mill Supply', 'sales@cvcorrugated.sai.local', 'NET_15', TRUE, TRUE),
+  ('50000000-0000-4000-8000-000000000008', 'SUP-CEB-08', 'Metro Cebu Sanitary Fittings & Packaging', 'quotes@metrocebufittings.sai.local', 'NET_30', TRUE, TRUE)
+ON CONFLICT DO NOTHING;
 
 -- Supplier Filtering Mapping: Supplier -> Supplied Materials
 INSERT INTO supplier_materials (supplier_id, material_id)
-VALUES
-  ('50000000-0000-4000-8000-000000000001', '40000000-0000-4000-8000-000000000001'),
-  ('50000000-0000-4000-8000-000000000002', '40000000-0000-4000-8000-000000000002'),
-  ('50000000-0000-4000-8000-000000000003', '40000000-0000-4000-8000-000000000003'),
-  ('50000000-0000-4000-8000-000000000003', '40000000-0000-4000-8000-000000000004')
-ON CONFLICT (supplier_id, material_id) DO NOTHING;
+SELECT s.supplier_id, c.material_id
+FROM suppliers s CROSS JOIN catalog_items c
+WHERE (s.supplier_code IN ('SUP-CEB-01', 'SUP-CEB-02', 'SUP-CEB-04', 'SUP-CEB-05')
+       AND c.item_code IN ('MAT-FOOD-001', 'MAT-CHEM-002'))
+   OR (s.supplier_code IN ('SUP-CEB-03', 'SUP-CEB-06', 'SUP-CEB-07', 'SUP-CEB-08')
+       AND c.item_code IN ('MAT-PKG-003', 'MAT-MRO-004'))
+ON CONFLICT DO NOTHING;
 
 -- ============================================================================
 -- 4. INVENTORY BALANCES & FEFO/FIFO STOCK BATCHES
@@ -132,7 +138,7 @@ INSERT INTO quotations (quote_id, rfq_id, supplier_id, unit_price, currency, quo
 VALUES
 ('83000000-0000-4000-8000-000000000001', '82000000-0000-4000-8000-000000000001', '50000000-0000-4000-8000-000000000002', 3200.0000, 'PHP', 30.000, 5, '12-month shelf-life guarantee', TRUE, 'Lowest compliant bidder with 5-day delivery to Cebu Plant.'),
 ('83000000-0000-4000-8000-000000000002', '82000000-0000-4000-8000-000000000001', '50000000-0000-4000-8000-000000000001', 3450.0000, 'PHP', 30.000, 7, 'Standard warranty', FALSE, NULL),
-('83000000-0000-4000-8000-000000000003', '82000000-0000-4000-8000-000000000001', '50000000-0000-4000-8000-000000000003', 3600.0000, 'PHP', 30.000, 6, 'Standard warranty', FALSE, NULL)
+('83000000-0000-4000-8000-000000000003', '82000000-0000-4000-8000-000000000001', '50000000-0000-4000-8000-000000000004', 3600.0000, 'PHP', 30.000, 6, 'Standard warranty', FALSE, NULL)
 ON CONFLICT (quote_id) DO NOTHING;
 INSERT INTO purchase_orders (po_id, po_number, pr_id, quote_id, supplier_id, created_by, strategic_lead_id, total_amount, currency, expected_delivery_date, status, sap_sync_status, dispatched_at)
 VALUES

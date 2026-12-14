@@ -13,10 +13,10 @@ from sqlalchemy.orm import Session
 from sqlalchemy import text
 
 from app.core.database import get_db
-from app.core.guard import get_current_user, require_roles_and_idempotency
+from app.core.guard import require_roles, require_roles_and_idempotency
 from app.core.pagination import PageQuery, WorkspacePage, paginate, purchase_line_search
-from app.core.workflow import (MATERIAL_DEFAULT_CENTER, Document, fail, one, record_audit,
-                               require_row, rows, site_cost_center)
+from app.core.workflow import (MATERIAL_DEFAULT_CENTER, PR_STATUS_SQL, REQUEST_SUPPLIER_REQUIREMENTS, Document,
+                               fail, one, pr_scope, record_audit, require_row, rows, site_cost_center)
 
 router = APIRouter(
     prefix="/api/v1/purchase-requests",
@@ -51,19 +51,8 @@ DUPLICATE_ITEM_MESSAGE = (
     "please modify the quantity directly in the selected item list instead."
 )
 PENDING_PURCHASING = "PENDING_PURCHASING"
-# The urgency flag and submission audit record identify the review queue within the existing PR enum.
-PURCHASING_ROUTING_EVENT = """
-    a.entity_type = 'PR' AND a.from_status = 'DRAFT' AND a.to_status = 'PENDING_PURCHASING'
-"""
-PURCHASING_PENDING_SQL = f"""
-    pr.status = 'PENDING_ODM' AND pr.is_urgent IS TRUE AND EXISTS (
-        SELECT 1 FROM audit_events a WHERE a.entity_id = pr.pr_id AND {PURCHASING_ROUTING_EVENT}
-    ) AND NOT EXISTS (
-        SELECT 1 FROM audit_events a WHERE a.entity_id = pr.pr_id AND a.entity_type = 'PR'
-          AND a.from_status = 'RETURNED' AND a.to_status = 'PENDING_ODM'
-    )
-"""
-PR_STATUS_SQL = f"(CASE WHEN {PURCHASING_PENDING_SQL} THEN 'PENDING_PURCHASING' ELSE CAST(pr.status AS text) END)"
+pr_readers = require_roles("REQUESTOR", "ODM", "ADMIN")
+purchasing_readers = require_roles("PROCUREMENT_SPEC", "STRATEGIC_LEAD", "ADMIN")
 
 
 # ============================================================================
@@ -129,7 +118,7 @@ class PrBulkDelete(BaseModel):
 def list_purchase_requests(
     status_filter: Optional[str] = None,
     query: PageQuery = Depends(),
-    user: dict = Depends(get_current_user),
+    user: dict = Depends(pr_readers),
     db: Session = Depends(get_db),
 ) -> WorkspacePage:
     return purchase_request_page(db, query, user, status_filter=status_filter)
@@ -162,30 +151,30 @@ def purchase_request_page(db, query, user, *, status_filter=None, review=False):
                "needed_by_date": "pr.needed_by_date", "status": PR_STATUS_SQL, "submitted_at": "pr.submitted_at",
                "approved_at": "pr.approved_at", "is_urgent": "pr.is_urgent"},
         default_order="pr.is_urgent DESC, pr.needed_by_date ASC", key="pr.pr_id",
-        legacy_status=status_filter)
+        legacy_status=status_filter, scope=pr_scope(user), viewer_id=user["user_id"])
 
 
 @router.get("/summary")
-def purchase_request_summary(site_id: UUID, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+def purchase_request_summary(site_id: UUID, user: dict = Depends(pr_readers), db: Session = Depends(get_db)):
     return dict(db.execute(text(f"""
         SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE {PR_STATUS_SQL} = 'PENDING_ODM') AS awaiting,
                COUNT(*) FILTER (WHERE pr.status = 'APPROVED') AS approved
         FROM purchase_requests pr JOIN sites s USING (site_id)
-        WHERE s.tenant_id = :tenant AND s.site_id = :site
-    """), {"tenant": user["tenant_id"], "site": site_id}).mappings().one())
+        WHERE s.tenant_id = :tenant AND s.site_id = :site AND {pr_scope(user)}
+    """), {"tenant": user["tenant_id"], "site": site_id, "viewer": user["user_id"]}).mappings().one())
 
 
 @router.get("/purchasing-review")
-def purchasing_review(query: PageQuery = Depends(), user: dict = Depends(get_current_user),
+def purchasing_review(query: PageQuery = Depends(), user: dict = Depends(purchasing_readers),
                       db: Session = Depends(get_db)) -> WorkspacePage:
     query.status = PENDING_PURCHASING
     return purchase_request_page(db, query, user, review=True)
 
 
 @router.get("/rfq-candidates")
-def rfq_candidates(site_id: UUID, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
-    return {"items": rows(db, """
-        SELECT pr.pr_id, pr.pr_number, pr.purpose
+def rfq_candidates(site_id: UUID, user: dict = Depends(purchasing_readers), db: Session = Depends(get_db)):
+    return {"items": rows(db, f"""
+        SELECT pr.pr_id, pr.pr_number, pr.purpose, {REQUEST_SUPPLIER_REQUIREMENTS}
         FROM purchase_requests pr JOIN sites s USING (site_id)
         WHERE s.tenant_id = :tenant AND s.site_id = :site AND pr.status = 'APPROVED'
           AND NOT EXISTS (SELECT 1 FROM rfqs r WHERE r.pr_id = pr.pr_id)
@@ -193,7 +182,7 @@ def rfq_candidates(site_id: UUID, user: dict = Depends(get_current_user), db: Se
     """, tenant=user["tenant_id"], site=site_id)}
 
 
-def read_pr(db, pr_id, user, *, lock=False):
+def read_pr(db, pr_id, user, *, lock=False, scope="TRUE"):
     pr = dict(require_row(one(db, f"""
         SELECT pr.*, s.site_code, s.site_name, cc.code AS cost_center_code,
                cc.department_name AS cost_center_name, u.full_name AS requestor_name,
@@ -202,8 +191,9 @@ def read_pr(db, pr_id, user, *, lock=False):
                 ORDER BY child.version DESC, child.pr_id LIMIT 1) AS revision_pr_id
         FROM purchase_requests pr JOIN sites s USING (site_id)
         JOIN cost_centers cc USING (cost_center_id) JOIN users u ON u.user_id = pr.requestor_id
-        WHERE pr.pr_id = :id AND s.tenant_id = :tenant
-    """ + (" FOR UPDATE OF pr" if lock else ""), id=pr_id, tenant=user["tenant_id"]), "Purchase request"))
+        WHERE pr.pr_id = :id AND s.tenant_id = :tenant AND ({scope})
+    """ + (" FOR UPDATE OF pr" if lock else ""), id=pr_id, tenant=user["tenant_id"],
+        viewer=user["user_id"]), "Purchase request"))
     pr["status"] = pr.pop("workflow_status")
     return pr
 
@@ -285,8 +275,9 @@ def request_detail(db, pr):
 
 
 @router.get("/{pr_id}")
-def get_purchase_request_detail(pr_id: UUID, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
-    return request_detail(db, read_pr(db, pr_id, user))
+def get_purchase_request_detail(pr_id: UUID, db: Session = Depends(get_db),
+        user: dict = Depends(require_roles("REQUESTOR", "ODM", "PROCUREMENT_SPEC", "STRATEGIC_LEAD", "ADMIN"))):
+    return request_detail(db, read_pr(db, pr_id, user, scope=pr_scope(user)))
 
 
 def require_pr_owner(pr, user):

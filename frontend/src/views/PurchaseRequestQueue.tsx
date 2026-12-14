@@ -12,6 +12,7 @@ import PurchaseRequestDetail, { PurchaseRequestStatus, type PurchaseRequestDetai
 import type { IssuePrefill } from './Requisition';
 
 const canDelete = (row: PR, user: User) => row.status === 'DRAFT' && row.requestor_id === user.user_id && user.role === 'REQUESTOR';
+const approvalQueue = { ...tables.requests, statuses: ['PENDING_ODM', 'APPROVED', 'RETURNED', 'REJECTED'] };
 const deleteHint = 'Only Draft purchase requests can be deleted. Rejected requests are retained for audit history.';
 
 function SelectPage({ all, some, disabled, toggle }: { all: boolean; some: boolean; disabled: boolean; toggle: () => void }) {
@@ -42,7 +43,9 @@ export default function PurchaseRequestQueue({ api, user, site, catalog, revisio
   const [closingPrId, setClosingPrId] = useState<string | null>();
   const [loadError, setLoadError] = useState<{ id: string; message: string }>();
   const [toast, setToast] = useState('');
-  const table = useAsyncWorkspaceTable<PR>(api, tables.requests, site.site_id, revision);
+  const config = user.role === 'ODM' ? approvalQueue : tables.requests;
+  const allowDelete = user.role === 'REQUESTOR';
+  const table = useAsyncWorkspaceTable<PR>(api, config, site.site_id, revision);
   const deletion = useAction(api);
   const eligible = table.items.filter((row) => canDelete(row, user));
   const selected = eligible.filter((row) => selectedIds.has(row.pr_id));
@@ -150,28 +153,28 @@ export default function PurchaseRequestQueue({ api, user, site, catalog, revisio
         <Trash2 size={15} /> Delete Selected ({selected.length})
       </button>
     </div>}
-    <WorkspaceQueue table={table} config={tables.requests} placeholder="PR number, purpose, or item">
-      <div className="table-wrap pr-master-table">
+    <WorkspaceQueue table={table} config={config} placeholder="PR number, purpose, or item">
+      <div className="table-wrap pr-master-table" data-selectable={allowDelete}>
         <table>
           <thead><tr>
-            <th scope="col"><SelectPage all={allSelected} some={selected.length > 0} disabled={eligible.length === 0}
-              toggle={() => setSelectedIds(allSelected ? new Set() : new Set(eligible.map((row) => row.pr_id)))} /></th>
+            {allowDelete && <th scope="col"><SelectPage all={allSelected} some={selected.length > 0} disabled={eligible.length === 0}
+              toggle={() => setSelectedIds(allSelected ? new Set() : new Set(eligible.map((row) => row.pr_id)))} /></th>}
             {['Reference', 'Purpose', 'Requestor', 'Needed by', 'Status'].map((label) => <th key={label} scope="col">{label}</th>)}
-            <th scope="col" aria-label="Actions" />
+            {allowDelete && <th scope="col" aria-label="Actions" />}
           </tr></thead>
           <tbody>{table.items.map((request) => {
             const active = selection === request.pr_id;
             const deletable = canDelete(request, user);
             return <tr key={request.pr_id} data-active={active} onClick={() => toggleDetail(request.pr_id)}
               className={cn('cursor-pointer hover:bg-sky-50/50', active && 'pr-active-row bg-sky-50/80')}>
-              <td>
+              {allowDelete && <td>
                 <span title={deletable ? undefined : deleteHint} onClick={(event) => event.stopPropagation()}
                   className={cn('inline-flex', !deletable && 'cursor-not-allowed')}>
                   <input type="checkbox" className={cn('pr-check', !deletable && 'pointer-events-none opacity-40 cursor-not-allowed')}
                     aria-label={`Select ${request.pr_number}`} disabled={!deletable}
                     checked={deletable && selectedIds.has(request.pr_id)} onChange={() => toggle(request.pr_id)} />
                 </span>
-              </td>
+              </td>}
               <td><button type="button" id={`${detailHeading}-trigger-${request.pr_id}`} className="text-btn mono nowrap"
                 aria-pressed={active} aria-controls={active ? detailHeading : undefined}
                 onClick={(event) => { event.stopPropagation(); toggleDetail(request.pr_id); }}>{request.pr_number}</button>
@@ -179,8 +182,8 @@ export default function PurchaseRequestQueue({ api, user, site, catalog, revisio
               <td>{request.purpose}</td><td>{request.requestor_name}</td>
               <td className="nowrap">{formatNeededBy(request.needed_by_date)}</td>
               <td><PurchaseRequestStatus status={request.status} /></td>
-              <td>{deletable && <button type="button" className="btn small destructive hover:bg-rose-100" aria-label={`Delete ${request.pr_number}`}
-                onClick={(event) => { event.stopPropagation(); askToDelete([request]); }}><Trash2 size={16} /></button>}</td>
+              {allowDelete && <td>{deletable && <button type="button" className="btn small destructive hover:bg-rose-100" aria-label={`Delete ${request.pr_number}`}
+                onClick={(event) => { event.stopPropagation(); askToDelete([request]); }}><Trash2 size={16} /></button>}</td>}
             </tr>;
           })}</tbody>
         </table>
@@ -188,7 +191,7 @@ export default function PurchaseRequestQueue({ api, user, site, catalog, revisio
     </WorkspaceQueue>
 
     {!detailId && closingPrId === undefined && <p className="border-t border-slate-200 bg-slate-50/60 px-4 py-3 text-sm text-slate-600">
-      Select a Purchase Request above to inspect or edit line items
+      Select a purchase request to review its line items.
     </p>}
     {detailId && <section id={detailHeading} aria-label="Purchase request details" aria-busy={fetchingDetail}
       inert={!selection} className={cn('border-t-2 border-slate-200 bg-slate-50/60 p-4 sm:p-6', !selection && 'pr-detail-closing')}>
@@ -217,7 +220,7 @@ export default function PurchaseRequestQueue({ api, user, site, catalog, revisio
           </>}
     </section>}
 
-    <dialog ref={dialog} role="alertdialog" className="confirm-dialog" aria-labelledby={modalHeading} aria-describedby={modalWarning}
+    {allowDelete && <dialog ref={dialog} role="alertdialog" className="confirm-dialog" aria-labelledby={modalHeading} aria-describedby={modalWarning}
       onCancel={(event) => { if (deletion.busy) event.preventDefault(); }}
       onClose={() => setDeleteTargets([])}>
       <h3 id={modalHeading} className="text-lg font-bold text-slate-900">Delete purchase {deleteTargets.length === 1 ? 'request' : 'requests'}?</h3>
@@ -232,7 +235,7 @@ export default function PurchaseRequestQueue({ api, user, site, catalog, revisio
           Confirm Delete ({deleteTargets.length})
         </button>
       </div>
-    </dialog>
+    </dialog>}
     {toast && <div role="status" className="fixed right-4 bottom-4 z-10 mb-[env(safe-area-inset-bottom)] flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-900 shadow-sm sm:right-6 sm:bottom-6">
       <CheckCircle2 size={17} />{toast}
     </div>}

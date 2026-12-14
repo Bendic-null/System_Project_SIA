@@ -46,7 +46,7 @@ export default function History({ api, user, revision }: Pick<ViewProps, 'api' |
   const { filters, setFilter } = table;
   const directory = useWorkspaceResource<{ items: User[] }>(api, admin ? '/master-data/users?audit_scope=true' : '', revision);
   return <Panel title="Audit trail" action={<span className="tag">
-    {admin ? 'System Administrator — Global Audit Trail' : 'Showing activity within your assigned role & request scope'}
+    {admin ? 'All users' : roleLabels[user.role]}
   </span>}>
     <WorkspaceQueue table={table} config={config} placeholder="Document reference or notes" filters={<>
       <Field label="Department"><select value={filters.department_filter} onChange={(event) => setFilter('department_filter', event.target.value)}>
@@ -80,7 +80,7 @@ export default function History({ api, user, revision }: Pick<ViewProps, 'api' |
             && entry.cost_center_code && entry.reason_code?.startsWith('{"cost_center_id":');
           const note = assignmentOnly ? null : entry.reason_code;
           return <tr key={entry.event_id}>
-            <td className="nowrap"><time dateTime={entry.created_at}>{formatAuditTimestamp(entry.created_at)}</time></td>
+            <td className="whitespace-nowrap tabular-nums"><time dateTime={entry.created_at}>{formatAuditTimestamp(entry.created_at)}</time></td>
             <td><strong className="mono break-all">{entry.document_number}</strong>
               <small className="block text-slate-600">{entities.find(([code]) => code === entry.entity_type)?.[1] ?? display(entry.entity_type)}</small>
             </td>

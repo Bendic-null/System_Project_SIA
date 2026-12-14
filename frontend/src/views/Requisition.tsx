@@ -1,12 +1,11 @@
 import { useRef, useState, type FormEvent, type SetStateAction } from 'react';
-import { ArrowDownUp, ArrowRight, CircleHelp, ClipboardList, FileCheck2, PackageCheck, PackageSearch, Plus, Trash2 } from 'lucide-react';
+import { ArrowRight, CircleHelp, PackageCheck, PackageSearch, Plus, Trash2 } from 'lucide-react';
 import { ApiError } from '../api/client';
 import { ComplianceUpload, useComplianceUploads } from '../components/ComplianceUpload';
 import { NeededByField } from '../components/NeededByField';
 import { cn, CostCenterPill, Feedback, Field, Panel, qty, useFormValidation, value } from '../components/ui';
 import type { ViewProps } from '../components/ui';
 import { useAction } from '../hooks/useWorkflowGuard';
-import { useWorkspaceResource } from '../hooks/useWorkspace';
 import { isCurrentNeededBy, neededByError, todayAtSite } from '../validation/neededBy';
 import PurchaseRequestQueue from './PurchaseRequestQueue';
 import { costCenterMaterialMessage, createPrSchema, duplicateRequestItemMessage, quantity } from '../validation/workflowSchemas';
@@ -300,15 +299,7 @@ export default function Requisition(props: Props) {
       return prId ? { siteId, prId } : null;
     });
   }
-  const { data: summary, error: summaryError } = useWorkspaceResource<{ total: number; awaiting: number; approved: number }>(
-    props.api, `/purchase-requests/summary?site_id=${props.site.site_id}`, props.revision);
   return <div className="section-stack">
-    <div className="stats-grid">
-      <div className="stat"><span className="stat-icon"><ClipboardList size={19} /></span><div><span>Purchase requests</span><strong>{qty(summary?.total)}</strong></div></div>
-      <div className="stat"><span className="stat-icon stat-amber"><ArrowDownUp size={19} /></span><div><span>Awaiting ODM</span><strong>{qty(summary?.awaiting)}</strong></div></div>
-      <div className="stat"><span className="stat-icon stat-green"><FileCheck2 size={19} /></span><div><span>Approved requests</span><strong>{qty(summary?.approved)}</strong></div></div>
-    </div>
-    {summaryError && <div className="notice danger" role="alert">{summaryError}</div>}
     {props.user.role === 'REQUESTOR' && <RequestForm {...props} select={select} />}
     <PurchaseRequestQueue key={siteId} {...props} selection={selectedPrId} select={select} />
   </div>;

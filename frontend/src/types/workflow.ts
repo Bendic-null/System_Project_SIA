@@ -13,7 +13,10 @@ export interface CatalogItem extends SiteRecord {
   requires_food_safety: boolean; requires_coa: boolean; is_perishable: boolean; min_shelf_life_days: number;
   tracking_method: string; physical_qty: NumberValue; reserved_qty: NumberValue; available_qty: NumberValue;
 }
-export interface Supplier { supplier_id: string; name: string; supplier_code: string; supplied_material_ids: string[] }
+export interface Supplier {
+  supplier_id: string; name: string; supplier_code: string; contact_email: string | null; payment_terms: string | null;
+  is_approved_vendor: boolean; supplied_material_ids: string[]; accredited_cost_center_codes: string[];
+}
 export interface PR {
   pr_id: string; pr_number: string; version: number; status: string; is_urgent: boolean;
   needed_by_date: string; purpose: string; requestor_id: string; requestor_name: string; cost_center_code: string; site_code: string;
@@ -49,11 +52,15 @@ export interface Quotation {
   quote_id: string; supplier_id: string; supplier_name: string; unit_price: NumberValue; currency: string;
   quoted_qty: NumberValue; lead_time_days: number; is_selected: boolean; warranty_terms: string | null;
 }
-export interface RFQ extends SiteRecord {
+export interface SupplierRequirements {
+  requested_material_ids: string[];
+  requested_cost_center_codes: string[];
+}
+export interface RFQ extends SiteRecord, SupplierRequirements {
+  specialist_id: string;
   rfq_id: string; rfq_number: string; pr_id: string; pr_number: string; bid_deadline: string;
   status: string; waiver_approved: boolean; waiver_reason: string | null; waiver_doc_url: string | null;
   quotations: Quotation[];
-  requested_material_ids: string[];
 }
 export interface POLine {
   po_line_id: string; material_id: string | null; item_description: string; ordered_qty: NumberValue;
@@ -61,18 +68,21 @@ export interface POLine {
   requires_coa: boolean | null; is_perishable: boolean | null; min_shelf_life_days: number | null;
 }
 export interface PO extends SiteRecord {
+  sap_sync_status: string;
   po_id: string; po_number: string; pr_number: string; supplier_name: string; created_by: string;
   status: string; expected_delivery_date: string | null; decision_reason: string | null; lead_time_days: number | null;
   total_amount: NumberValue; currency: string; po_lines: POLine[];
 }
 export interface GRLine {
   gr_line_id: string; item_description: string; accepted_qty: NumberValue; rejected_qty: NumberValue;
+  bin_location: string | null;
   expiry_date: string | null; coa_doc_url: string | null; unit_price: NumberValue; batch_lot_no: string | null;
 }
 export interface GR extends SiteRecord {
+  sap_sync_status: string;
   gr_id: string; gr_number: string; po_id: string; po_number: string; supplier_id: string; supplier_name: string;
   status: string; po_status: string; received_at: string; expected_delivery_date: string | null; currency: string;
-  po_lines: POLine[]; gr_lines: GRLine[];
+  po_lines: (POLine & { effective_shelf_life_days: number | null })[]; gr_lines: GRLine[];
 }
 export interface Invoice extends SiteRecord {
   invoice_id: string; supplier_invoice_no: string; supplier_name: string; po_number: string; gr_number: string;

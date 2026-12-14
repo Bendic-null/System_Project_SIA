@@ -1,23 +1,50 @@
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Annotated
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel, Field
+from pydantic import AliasChoices, BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.guard import get_current_user, require_roles_and_idempotency
+from app.core.guard import require_roles, require_roles_and_idempotency
 from app.core.pagination import PageQuery, WorkspacePage, order_line_search, paginate
-from app.core.workflow import (Currency, Document, NonBlank, digital_number, fail, one,
-                               record_audit, require_row, require_status, rows)
+from app.core.workflow import (MATERIAL_DEFAULT_CENTER, READY_FOR_INVOICE, Currency, Document, NonBlank,
+                               digital_number, fail, one, record_audit, require_row, require_status, rows)
 from .purchasing import lock_po, pending_receipt
 
 router = APIRouter(prefix="/api/v1", tags=["3. Receiving & matching"])
 Quantity = Annotated[Decimal, Field(ge=0, max_digits=12, decimal_places=3)]
 AMOUNT_TOLERANCE = Decimal("0.05")
+receiving_readers = require_roles("GR_CREATOR", "STOCKROOM", "DCT", "FINANCE", "ADMIN")
+BIN_SUFFIX = {
+    "RAW_INGREDIENT": "COLD-RACK-01",
+    "CHEMICAL_SANITATION": "CHEM-VAULT-01",
+    "PACKAGING": "DRY-ZONE-B1",
+    "MRO_SPARES": "MRO-BIN-01",
+}
+
+# Use the same line-level rules in the inspection preview and the posting transaction.
+RECEIPT_PO_LINES = f"""
+    SELECT l.*, c.requires_coa, c.is_perishable, c.min_shelf_life_days, c.category,
+           s.site_id, s.site_code, center.code AS cost_center_code,
+           CASE WHEN center.code = 'CC-CEB-PROD' AND c.is_perishable
+                THEN GREATEST(0, c.min_shelf_life_days)
+                WHEN center.code = 'CC-CEB-QA' OR c.is_perishable
+                THEN GREATEST(60, c.min_shelf_life_days)
+                WHEN c.min_shelf_life_days > 0 THEN c.min_shelf_life_days
+           END AS effective_shelf_life_days
+    FROM po_lines l
+    JOIN pr_lines pl ON pl.pr_line_id = l.pr_line_id
+    JOIN purchase_requests origin ON origin.pr_id = pl.pr_id
+    JOIN sites s ON s.site_id = origin.site_id
+    LEFT JOIN catalog_items c ON c.material_id = l.material_id
+    LEFT JOIN LATERAL ({MATERIAL_DEFAULT_CENTER}) assigned ON pl.cost_center_id IS NULL
+    JOIN cost_centers center ON center.cost_center_id =
+        COALESCE(pl.cost_center_id, assigned.cost_center_id, origin.cost_center_id)
+"""
 COMPARISON_COLUMNS = """
     COALESCE((SELECT SUM(l.ordered_qty) FROM po_lines l WHERE l.po_id = p.po_id), 0) AS ordered_qty,
     COALESCE((SELECT SUM(l.accepted_qty) FROM gr_lines l WHERE l.gr_id = g.gr_id), 0) AS accepted_qty,
@@ -30,7 +57,7 @@ class ReceiptLine(BaseModel):
     po_line_id: UUID
     accepted_qty: Quantity
     rejected_qty: Quantity = Decimal(0)
-    lot_number: NonBlank | None = None
+    batch_lot_no: NonBlank | None = Field(default=None, validation_alias=AliasChoices("batch_lot_no", "lot_number"))
     bin_location: NonBlank | None = None
     expiry_date: date | None = None
     coa_doc_url: Document | None = None
@@ -57,21 +84,20 @@ class RecordPayment(BaseModel):
 
 
 @router.get("/goods-receipts")
-def list_receipts(query: PageQuery = Depends(), user: dict = Depends(get_current_user),
+def list_receipts(query: PageQuery = Depends(), user: dict = Depends(receiving_readers),
                   db: Session = Depends(get_db)) -> WorkspacePage:
-    return paginate(db, query, user["tenant_id"], columns="""
+    return paginate(db, query, user["tenant_id"], columns=f"""
         g.*, p.po_number, p.status AS po_status, p.currency, p.supplier_id,
                p.expected_delivery_date, pr.site_id, sp.name AS supplier_name,
                ARRAY(SELECT row_to_json(d) FROM (
-                   SELECT l.*, p_l.item_description, p_l.unit_price, b.batch_lot_no
+                   SELECT l.*, p_l.item_description, p_l.unit_price, b.batch_lot_no, b.bin_location
                    FROM gr_lines l JOIN po_lines p_l USING (po_line_id)
                    LEFT JOIN stock_batches b ON b.batch_id = l.batch_id
                    WHERE l.gr_id = g.gr_id ORDER BY l.gr_line_id
                ) d) AS gr_lines,
                ARRAY(SELECT row_to_json(d) FROM (
-                   SELECT l.*, c.requires_coa, c.is_perishable, c.min_shelf_life_days
-                   FROM po_lines l LEFT JOIN catalog_items c USING (material_id)
-                   WHERE l.po_id = p.po_id ORDER BY l.po_line_id
+                   {RECEIPT_PO_LINES}
+                   WHERE l.po_id = p.po_id AND origin.pr_id = p.pr_id ORDER BY l.po_line_id
                ) d) AS po_lines
     """, source="""
         FROM goods_receipts g JOIN purchase_orders p USING (po_id) JOIN suppliers sp USING (supplier_id)
@@ -80,23 +106,28 @@ def list_receipts(query: PageQuery = Depends(), user: dict = Depends(get_current
         search_relation=order_line_search("p.po_id"),
         sorts={"gr_number": "g.gr_number", "po_number": "p.po_number", "supplier_name": "sp.name",
                "received_at": "g.received_at", "expected_delivery_date": "p.expected_delivery_date", "status": "g.status"},
-        default_order="g.received_at DESC, g.gr_number DESC", key="g.gr_id")
+        default_order="g.received_at DESC, g.gr_number DESC", key="g.gr_id",
+        scope="g.status = 'GR_POSTED'" if user["role"] in ("DCT", "FINANCE") else "TRUE")
 
 
 @router.get("/goods-receipts/invoice-candidates")
-def invoice_candidates(site_id: UUID, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
-    return {"items": rows(db, f"""
+def invoice_candidates(site_id: UUID, user: dict = Depends(require_roles("DCT", "ADMIN")), db: Session = Depends(get_db)):
+    items = rows(db, f"""
         SELECT g.gr_id, g.gr_number, p.po_id, p.po_number, p.supplier_id, sp.name AS supplier_name,
                p.currency, p.total_amount AS po_total_amount, {COMPARISON_COLUMNS}
         FROM goods_receipts g JOIN purchase_orders p USING (po_id) JOIN suppliers sp USING (supplier_id)
         JOIN purchase_requests pr ON pr.pr_id = p.pr_id JOIN sites s ON s.site_id = pr.site_id
-        WHERE s.tenant_id = :tenant AND s.site_id = :site AND g.status = 'GR_POSTED'
+        WHERE s.tenant_id = :tenant AND s.site_id = :site AND {READY_FOR_INVOICE}
         ORDER BY g.received_at DESC, g.gr_number DESC
-    """, tenant=user["tenant_id"], site=site_id)}
+    """, tenant=user["tenant_id"], site=site_id)
+    for item in items:
+        item["accepted_qty_total"] = item["accepted_qty"]
+        item["suggested_invoice_no"] = f"INV-{item['gr_number'].removeprefix('GR-')}-{uuid4().hex[:6].upper()}"
+    return {"items": items}
 
 
 @router.get("/invoices")
-def list_invoices(query: PageQuery = Depends(), user: dict = Depends(get_current_user),
+def list_invoices(query: PageQuery = Depends(), user: dict = Depends(receiving_readers),
                   db: Session = Depends(get_db)) -> WorkspacePage:
     return paginate(db, query, user["tenant_id"], columns=f"""
         i.*, p.po_number, p.total_amount AS po_total_amount, p.currency AS po_currency,
@@ -115,6 +146,15 @@ def list_invoices(query: PageQuery = Depends(), user: dict = Depends(get_current
         default_order="g.received_at DESC, i.supplier_invoice_no", key="i.invoice_id")
 
 
+def generate_lot(db: Session, today: date) -> str:
+    # digital_number holds the GR transaction lock across the check and batch insert.
+    for _ in range(32):
+        lot = f"LOT-{today:%Y%m%d}-{uuid4().hex[:4].upper()}"
+        if not one(db, "SELECT 1 FROM stock_batches WHERE batch_lot_no = :lot", lot=lot):
+            return lot
+    fail(409, "LOT_NUMBER_UNAVAILABLE", "Could not allocate a unique lot number. Retry posting.")
+
+
 @router.post("/goods-receipts/{gr_id}/post")
 def post_receipt(gr_id: UUID, payload: PostReceipt,
                  auth: dict = Depends(require_roles_and_idempotency(["GR_CREATOR"])),
@@ -126,13 +166,10 @@ def post_receipt(gr_id: UUID, payload: PostReceipt,
                           "Goods receipt")
     require_status(receipt, "PENDING_INSPECTION")
     require_status(po, "DISPATCHED", "PARTIALLY_RECEIVED")
-    site_id = one(db, "SELECT site_id FROM purchase_requests WHERE pr_id = :id", id=po["pr_id"])["site_id"]
-    linked_lines = rows(db, """
-        SELECT l.*, c.requires_coa, c.is_perishable, c.min_shelf_life_days,
-               CURRENT_DATE + GREATEST(COALESCE(c.min_shelf_life_days, 0), 0) AS min_expiry
-        FROM po_lines l LEFT JOIN catalog_items c USING (material_id)
-        WHERE l.po_id = :po ORDER BY l.material_id, l.po_line_id
-    """, po=po_id)
+    today = date.today()
+    linked_lines = rows(db, RECEIPT_PO_LINES + """
+        WHERE l.po_id = :po AND origin.pr_id = :pr ORDER BY l.material_id, l.po_line_id
+    """, po=po_id, pr=po["pr_id"])
     by_id = {line["po_line_id"]: line for line in linked_lines}
     line_ids = {line.po_line_id for line in payload.lines}
     if len(line_ids) != len(payload.lines) or not line_ids <= by_id.keys():
@@ -151,10 +188,16 @@ def post_receipt(gr_id: UUID, payload: PostReceipt,
                  previously_received=str(linked["received_qty"] or 0))
         if line.accepted_qty > 0 and linked["requires_coa"] and line.coa_doc_url is None:
             fail(422, "COA_REQUIRED", f"Provide a COA for {linked['item_description']}.")
-        if line.accepted_qty > 0 and linked["is_perishable"] and (
-            line.expiry_date is None or line.expiry_date < linked["min_expiry"]
-        ):
-            fail(422, "MIN_SHELF_LIFE", f"{linked['item_description']} must expire on or after {linked['min_expiry']}.")
+        days = linked["effective_shelf_life_days"]
+        if line.accepted_qty > 0 and linked["material_id"] and days is not None:
+            if days > (date.max - today).days:
+                fail(422, "INVALID_SHELF_LIFE", "Configured shelf life exceeds the supported date range.")
+            minimum = today + timedelta(days=days)
+            if line.expiry_date and line.expiry_date < minimum:
+                fail(422, "MIN_SHELF_LIFE", f"{linked['item_description']} must expire on or after {minimum}.")
+            line.expiry_date = line.expiry_date or minimum
+        else:
+            line.expiry_date = None
 
     accepted = {line.po_line_id: line.accepted_qty for line in payload.lines}
     has_accepted = any(accepted.values())
@@ -162,6 +205,7 @@ def post_receipt(gr_id: UUID, payload: PostReceipt,
     number = digital_number(db, "GR") if has_accepted else receipt["gr_number"]
 
     # Lock affected balances in material order, shared with the inventory workflows.
+    site_id = linked_lines[0]["site_id"]
     material_ids = sorted({by_id[line.po_line_id]["material_id"] for line in payload.lines
                            if line.accepted_qty > 0 and by_id[line.po_line_id]["material_id"] is not None})
     balances = {}
@@ -180,6 +224,7 @@ def post_receipt(gr_id: UUID, payload: PostReceipt,
         if balance["physical_qty"] + increment > Decimal("999999999.999"):
             fail(422, "BALANCE_QUANTITY_OUT_OF_RANGE", "The accepted quantity exceeds the stock balance limit.")
 
+    posted_lines = []
     for line in payload.lines:
         linked = by_id[line.po_line_id]
         gr_line_id = uuid4()
@@ -198,18 +243,26 @@ def post_receipt(gr_id: UUID, payload: PostReceipt,
             continue
         balance_id = balances[linked["material_id"]]["balance_id"]
         batch_id = uuid4()
+        lot = line.batch_lot_no or generate_lot(db, today)
+        suffix = BIN_SUFFIX.get(linked["category"], BIN_SUFFIX["MRO_SPARES"])
+        bin_location = line.bin_location or f"{linked['site_code']}-{suffix}"
         db.execute(text("""
             INSERT INTO stock_batches (batch_id, balance_id, gr_line_id, batch_lot_no, bin_location,
                                        remaining_qty, expiry_date)
             VALUES (:id, :balance, :line, :lot, :bin, :qty, :expiry)
         """), {"id": batch_id, "balance": balance_id, "line": gr_line_id,
-               "lot": line.lot_number or f"{number}-{batch_id.hex[:8]}", "bin": line.bin_location,
+               "lot": lot, "bin": bin_location,
                "qty": line.accepted_qty, "expiry": line.expiry_date})
         db.execute(text("UPDATE gr_lines SET batch_id = :batch WHERE gr_line_id = :id"),
                    {"batch": batch_id, "id": gr_line_id})
         db.execute(text("""
             UPDATE inventory_balances SET physical_qty = COALESCE(physical_qty, 0) + :qty WHERE balance_id = :id
         """), {"qty": line.accepted_qty, "id": balance_id})
+        posted_lines.append({
+            "po_line_id": line.po_line_id, "item_description": linked["item_description"],
+            "batch_lot_no": lot, "bin_location": bin_location, "expiry_date": line.expiry_date,
+            "expiry_display": line.expiry_date.isoformat() if line.expiry_date else "N/A",
+        })
 
     po_status = po["status"]
     if has_accepted:
@@ -241,7 +294,8 @@ def post_receipt(gr_id: UUID, payload: PostReceipt,
         record_audit(db, auth, "GR", next_gr_id, "PENDING_INSPECTION", related=True)
     db.commit()
     return {"gr_id": gr_id, "gr_number": number, "status": next_status, "po_status": po_status,
-            "next_gr_id": next_gr_id}
+            "next_gr_id": next_gr_id, "lines": posted_lines,
+            **(posted_lines[0] if len(posted_lines) == 1 else {})}
 
 
 @router.post("/invoices/log-and-match", status_code=201)

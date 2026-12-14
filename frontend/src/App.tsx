@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Boxes, ChevronDown, ClipboardList, Layers, MapPin, PackageCheck, ShieldCheck, ShoppingCart } from 'lucide-react';
+import { ChevronDown, Layers, MapPin, ShieldCheck } from 'lucide-react';
 import { createClient, DEFAULT_EMAIL } from './api/client';
 import { cn } from './components/ui';
 import { useWorkspace } from './hooks/useWorkspace';
-import { departmentOf, navigateDepartment, navigateSite, useWorkspaceLocation } from './hooks/workspaceLocation';
+import { navigateInventoryTab, navigateSite, navigateWorkspace, useWorkspaceLocation } from './hooks/workspaceLocation';
+import { ROLE_NAV_CONFIG, type NavItem } from './hooks/roleNavigation';
+import Dashboard from './views/Dashboard';
+import { useGuardedRoute } from './hooks/useWorkflowGuard';
+import History from './views/History';
 import { roleLabels } from './types/workflow';
 import Requisition from './views/Requisition';
 import type { IssuePrefill } from './views/Requisition';
@@ -11,20 +15,8 @@ import Purchasing from './views/Purchasing';
 import Receiving from './views/Receiving';
 import Inventory from './views/Inventory';
 
-const sections = [
-  { id: 'requisition', name: 'Requisition', title: 'Requisition', icon: ClipboardList,
-    summary: 'Create purchase requests, check live stock, and review department approvals.' },
-  { id: 'purchasing', name: 'Purchasing', title: 'Purchasing', icon: ShoppingCart,
-    summary: 'Compare supplier quotations, award RFQs, and dispatch approved purchase orders.' },
-  { id: 'receiving', name: 'Delivery & 3-Way Match', title: 'Delivery & 3-Way Match', icon: PackageCheck,
-    summary: 'Inspect deliveries, match supplier invoices, and record payments.' },
-  { id: 'inventory', name: 'Inventory & Replenishment', title: 'Inventory & Replenishment', icon: Boxes,
-    summary: 'Review site stock, issue materials, and prepare replenishment drafts.' },
-] as const;
-
 export default function App() {
   const location = new URLSearchParams(useWorkspaceLocation());
-  const section = departmentOf(location);
   const [issuePrefill, setIssuePrefill] = useState<IssuePrefill>();
   const [email, setEmail] = useState(() => localStorage.getItem('sai-role-email') || DEFAULT_EMAIL);
   const [initialSiteId] = useState(() => localStorage.getItem('sai-site') || '');
@@ -36,7 +28,9 @@ export default function App() {
   const { workspace, catalog, error } = useWorkspace(api, revision, connectionAttempt);
   const user = workspace?.users.find((item) => item.email === email);
   const site = workspace?.sites.find((item) => item.site_id === siteId) ?? workspace?.sites[0];
-  const current = sections.find((item) => item.id === section)!;
+  const navigation = user && ROLE_NAV_CONFIG[user.role];
+  const current = useGuardedRoute(user, site?.site_id, api);
+  const section = current?.tab;
   const view = workspace && user && site && {
     workspace, user, site, api, revision, catalog: catalog.filter((item) => item.site_id === site.site_id),
   };
@@ -47,13 +41,14 @@ export default function App() {
     return () => window.removeEventListener('popstate', restore);
   }, []);
 
-  function showDepartment(next: typeof section) {
-    if (section !== next) setIssuePrefill(undefined);
-    navigateDepartment(next);
+  function showWorkspace(item: NavItem | null) {
+    setIssuePrefill(undefined);
+    navigateWorkspace(item);
   }
 
   function changeEmail(next: string) {
     localStorage.setItem('sai-role-email', next);
+    navigateWorkspace(null, true);
     setEmail(next);
     setIssuePrefill(undefined);
   }
@@ -61,21 +56,23 @@ export default function App() {
   return <div className="shell">
     <a className="skip-link" href="#main-content">Skip to content</a>
     <aside className="sidebar">
-      <button className="wordmark" aria-label="SAI Operations home" onClick={() => showDepartment('requisition')}>
+      <button className="wordmark" aria-label="SAI Operations home" onClick={() => showWorkspace(null)}>
         <span className="brand-symbol"><Layers size={22} strokeWidth={2.1} /></span>
         <span><strong>SIA Platform</strong><small>Operations workspace</small></span>
       </button>
-      <div className="sidebar-content">
-        <p className="sidebar-label">Departments</p>
-        <nav aria-label="Departments">
-          {sections.map(({ id, icon: Icon, name }) =>
-            <button key={id} type="button" className={cn('nav-link', section === id && 'nav-active')}
-              aria-current={section === id ? 'page' : undefined} onClick={() => showDepartment(id)}>
-              <Icon size={18} strokeWidth={1.8} /><span>{name}</span>
-            </button>
-          )}
+      {navigation && <div className="sidebar-content">
+        <p className="sidebar-label">{navigation.label}</p>
+        <nav aria-label={navigation.label}>
+          {navigation.items.map((item) => {
+            const active = item === current || (item.tab === 'overview' && current && section !== 'history');
+            const Icon = item.icon;
+            return <button key={item.name} type="button" className={cn('nav-link', active && 'nav-active')}
+              aria-current={active ? 'page' : undefined} onClick={() => showWorkspace(item)}>
+              <Icon size={18} strokeWidth={1.8} /><span>{item.name}</span>
+            </button>;
+          })}
         </nav>
-      </div>
+      </div>}
       <div className="sidebar-footer">
         <div className="site-tile"><span><MapPin size={17} /></span>
           <div><small>Current site</small><strong>{site?.site_code ?? 'Select a site'}</strong></div>
@@ -84,7 +81,7 @@ export default function App() {
     </aside>
     <div className="content-shell">
       <header className="context-bar">
-        <span className="context-brand">Operations <span>/</span> {current.name}</span>
+        <span className="context-brand">Operations <span>/</span> {current?.name ?? 'Workspace'}</span>
         <div className="context-controls">
           <span className="sap-label"><span aria-hidden="true" />Phase 2 SAP Sync: On Hold</span>
           <label className="context-select"><MapPin size={15} /><span className="sr-only">Site context</span>
@@ -105,9 +102,9 @@ export default function App() {
         </div>
       </header>
       <main id="main-content" className="page">
-        <div className="page-heading">
-          <div><h1>{current.title}</h1><p>{current.summary}</p></div>
-        </div>
+        {current && <div className="page-heading">
+          <div><h1>{section === 'overview' ? 'System Administrator Dashboard' : current.name}</h1><p>{current.summary}</p></div>
+        </div>}
         {error && <div className="notice danger" role="alert">
           <span>{error}</span>
           {!view && <button className="btn secondary" onClick={() => {
@@ -116,13 +113,17 @@ export default function App() {
             invalidate();
           }}>Retry connection</button>}
         </div>}
-        {!view && !error && <div className="loading-stack" role="status" aria-label="Loading workspace"><div /><div /><div /></div>}
-        {view && <div key={`${section}:${email}:${section === 'requisition' ? '' : view.site.site_id}`}>
+        {(!view || !current) && !error && <div className="loading-stack" role="status" aria-label="Loading workspace"><div /><div /><div /></div>}
+        {view && current && <div key={`${section}:${email}:${section === 'requisition' ? '' : view.site.site_id}`}>
+          {view.user.role === 'ADMIN' && section !== 'history' && <div className="notice info mb-5">
+            <ShieldCheck size={18} /> System Administrator — Read-Only Oversight
+          </div>}
+          {section === navigation?.landing.tab && <Dashboard {...view} />}
+          {section === 'history' && <History {...view} />}
           {section === 'requisition' && <Requisition {...view}
             goToInventory={(prefill) => {
               setIssuePrefill(prefill);
-              if (prefill.siteId !== view.site.site_id) navigateSite(prefill.siteId);
-              navigateDepartment('inventory');
+              navigateInventoryTab('issues', prefill.siteId);
             }} />}
           {section === 'purchasing' && <Purchasing {...view} />}
           {section === 'receiving' && <Receiving {...view} />}

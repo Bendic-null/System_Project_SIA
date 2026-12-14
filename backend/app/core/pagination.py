@@ -86,7 +86,7 @@ def paginate(
     db: Session, query: PageQuery, tenant_id: UUID, *,
     columns: str, source: str, status_column: str, search_columns: tuple[str, ...],
     sorts: dict[str, str], default_order: str, key: str, search_relation: str = "",
-    legacy_status: str | None = None,
+    legacy_status: str | None = None, scope: str = "TRUE", viewer_id: UUID | None = None,
 ) -> WorkspacePage:
     # Route-owned SQL expressions are fixed. Request values are bound separately.
     if query.sort_by is not None and query.sort_by not in sorts:
@@ -96,8 +96,8 @@ def paginate(
         direction = "ASC" if query.sort_dir == "asc" else "DESC"
         order = f"{sorts[query.sort_by]} {direction} NULLS LAST"
 
-    predicates = ["s.tenant_id = :tenant"]
-    params: dict[str, Any] = {"tenant": tenant_id}
+    predicates = ["s.tenant_id = :tenant", f"({scope})"]
+    params: dict[str, Any] = {"tenant": tenant_id, "viewer": viewer_id}
     if query.site_id is not None:
         predicates.append("s.site_id = :site")
         params["site"] = query.site_id

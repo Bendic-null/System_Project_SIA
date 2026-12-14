@@ -8,22 +8,26 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.guard import get_current_user
 from app.core.pagination import WorkspacePage, paginate_rows, search_pattern
-from app.core.workflow import fail
+from app.core.workflow import fail, rows
 
 router = APIRouter(prefix="/api/v1/history", tags=["History"])
 
 Department = Literal["REQUISITION", "PURCHASING", "DELIVERY", "INVENTORY"]
+WAREHOUSE_SCOPE = """(h.entity_type IN ('GR', 'INVOICE', 'ISSUE', 'DISPUTE', 'REPLENISHMENT')
+    OR (h.entity_type = 'PO' AND h.to_status IN ('DISPATCHED', 'PARTIALLY_RECEIVED', 'FULLY_RECEIVED'))
+    OR (h.entity_type = 'COMPLIANCE_UPLOAD' AND h.actor_role = 'GR_CREATOR'))"""
+ACCOUNTS_SCOPE = "h.entity_type IN ('PO', 'GR', 'INVOICE')"
 ROLE_SCOPE = {
-    "REQUESTOR": """(h.actor_id = :viewer OR h.pr_owner = :viewer OR h.issue_owner = :viewer)
-                    AND (h.pr_owner IS NULL OR h.pr_owner = :viewer)
-                    AND (h.issue_owner IS NULL OR h.issue_owner = :viewer)""",
-    "ODM": "(h.actor_id = :viewer OR h.entity_type = 'PR')",
-    "PROCUREMENT_SPEC": "(h.actor_id = :viewer OR h.entity_type IN ('RFQ', 'PO') OR (h.entity_type = 'PR' AND h.pr_status = 'APPROVED'))",
-    "STRATEGIC_LEAD": "(h.actor_id = :viewer OR h.entity_type IN ('RFQ', 'PO') OR (h.entity_type = 'PR' AND h.pr_status = 'APPROVED'))",
-    "GR_CREATOR": "(h.actor_id = :viewer OR h.entity_type IN ('PO', 'GR'))",
-    "DCT": "(h.actor_id = :viewer OR h.entity_type IN ('PO', 'GR', 'INVOICE'))",
-    "FINANCE": "(h.actor_id = :viewer OR h.entity_type IN ('PO', 'GR', 'INVOICE'))",
-    "STOCKROOM": "(h.actor_id = :viewer OR h.entity_type IN ('GR', 'ISSUE', 'DISPUTE', 'REPLENISHMENT'))",
+    "REQUESTOR": "(h.pr_owner = :viewer OR h.issue_owner = :viewer)",
+    "ODM": """(h.entity_type = 'PR' AND h.department_code = 'REQUISITION'
+                AND (h.odm_approver_id = :viewer OR h.actor_id = :viewer
+                     OR h.from_status = 'PENDING_ODM' OR h.to_status = 'PENDING_ODM'))""",
+    "PROCUREMENT_SPEC": "h.department_code = 'PURCHASING'",
+    "STRATEGIC_LEAD": "h.department_code = 'PURCHASING'",
+    "GR_CREATOR": WAREHOUSE_SCOPE,
+    "STOCKROOM": WAREHOUSE_SCOPE,
+    "DCT": ACCOUNTS_SCOPE,
+    "FINANCE": ACCOUNTS_SCOPE,
 }
 
 HISTORY_SOURCE = """
@@ -32,10 +36,12 @@ HISTORY_SOURCE = """
                issue_center.code AS cost_center_code, issue_center.department_name AS cost_center_name,
                a.created_at AT TIME ZONE current_setting('TimeZone') AS created_at,
                actor.full_name AS actor_name, actor.email AS actor_email,
-               COALESCE(site.tenant_id, deleted.tenant_id, actor.tenant_id) AS tenant_id,
+               site.site_id, COALESCE(site.tenant_id, deleted.tenant_id, actor.tenant_id) AS tenant_id,
                CASE a.entity_type WHEN 'MIS' THEN 'ISSUE' WHEN 'ISSUE_DISPUTE' THEN 'DISPUTE'
                     ELSE a.entity_type END AS entity_type,
-               CASE WHEN a.entity_type = 'PR' THEN 'REQUISITION'
+               CASE WHEN a.entity_type = 'PR' AND (a.from_status = 'PENDING_PURCHASING'
+                         OR a.to_status = 'PENDING_PURCHASING') THEN 'PURCHASING'
+                    WHEN a.entity_type = 'PR' THEN 'REQUISITION'
                     WHEN a.entity_type IN ('RFQ', 'QUOTATION', 'PO') THEN 'PURCHASING'
                     WHEN a.entity_type IN ('GR', 'INVOICE') THEN 'DELIVERY'
                     WHEN a.entity_type IN ('MIS', 'ISSUE', 'ISSUE_DISPUTE', 'DISPUTE', 'REPLENISHMENT') THEN 'INVENTORY'
@@ -57,7 +63,7 @@ HISTORY_SOURCE = """
                END, CAST(a.entity_id AS text)) AS document_number,
                CASE WHEN a.entity_type = 'PR' THEN COALESCE(pr.requestor_id, deleted.requestor_id) END AS pr_owner,
                issue.requestor_id AS issue_owner,
-               pr.status AS pr_status
+               pr.odm_approver_id
         FROM audit_events a
         LEFT JOIN users actor ON actor.user_id = a.actor_id
         LEFT JOIN quotations q ON a.entity_type = 'QUOTATION' AND q.quote_id = a.entity_id
@@ -88,6 +94,25 @@ HISTORY_SOURCE = """
 """
 
 
+DEPARTMENT_LABEL = """CASE h.department_code
+    WHEN 'REQUISITION' THEN 'Requisition'
+    WHEN 'PURCHASING' THEN 'Purchasing'
+    WHEN 'DELIVERY' THEN 'Delivery & Receiving'
+    WHEN 'INVENTORY' THEN 'Inventory'
+END"""
+
+
+def recent_activity(db: Session, user: dict, site_id: UUID | None):
+    scope = "TRUE" if user["role"] == "ADMIN" else ROLE_SCOPE.get(user["role"], "FALSE")
+    return rows(db, f"""
+        SELECT h.event_id, h.created_at, h.actor_name, h.actor_role, h.document_number,
+               h.entity_type, h.from_status, h.to_status, {DEPARTMENT_LABEL} AS department
+        {HISTORY_SOURCE}
+        WHERE h.tenant_id = :tenant AND (:site IS NULL OR h.site_id = :site) AND ({scope})
+        ORDER BY h.created_at DESC NULLS LAST, h.event_id DESC LIMIT 8
+    """, tenant=user["tenant_id"], viewer=user["user_id"], site=site_id)
+
+
 @router.get("")
 def list_history(
     page: int = Query(1, ge=1),
@@ -114,7 +139,7 @@ def list_history(
             predicates.append("h.actor_id = :actor")
         if role_filter:
             params["role"] = role_filter.upper()
-            predicates.append("h.actor_role = :role")
+            predicates.append("CAST(h.actor_role AS text) = :role")
     else:
         predicates.extend(("h.tenant_id = :tenant", ROLE_SCOPE.get(user["role"], "FALSE")))
         params.update(tenant=user["tenant_id"], viewer=user["user_id"])
@@ -143,10 +168,5 @@ def list_history(
                          order="h.created_at DESC NULLS LAST, h.event_id DESC", params=params, columns=f"""
         h.event_id, h.document_number, h.entity_type, h.from_status, h.to_status, h.cost_center_code, h.cost_center_name,
         h.actor_name, {email} AS actor_email, h.actor_role, h.reason_code, h.evidence_url, h.created_at,
-        CASE h.department_code
-            WHEN 'REQUISITION' THEN 'Requisition'
-            WHEN 'PURCHASING' THEN 'Purchasing'
-            WHEN 'DELIVERY' THEN 'Delivery & Receiving'
-            WHEN 'INVENTORY' THEN 'Inventory'
-        END AS department
+        {DEPARTMENT_LABEL} AS department
     """)
